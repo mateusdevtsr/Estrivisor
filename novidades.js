@@ -11,7 +11,7 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
-      versao: '3.15.8', titulo: 'Avisos de mensagem, prévia das transmissões e mover pessoas',
+      versao: '3.15.9', titulo: 'Avisos de mensagem, prévia das transmissões e mover pessoas',
       itens: [
         { i: '🔴', t: '"Ao vivo" e prévia das transmissões', d: 'Quem está transmitindo a tela ganha o selo AO VIVO embaixo do canal de voz (na esquerda) e na lista de membros. Abra o perfil de quem está transmitindo (ou clique no nome e escolha "🔴 Ver a transmissão") e a transmissão aparece grande, logo embaixo do nome: ao vivo se você está na mesma chamada, ou uma prévia que se atualiza sozinha se não está.', c: 'Passe o mouse no AO VIVO pra uma prévia rápida, ou clique no nome > 🔴 Ver a transmissão.' },
         { i: '🔀', t: 'Mover pessoas entre canais de voz', d: 'O dono do servidor, os administradores e os moderadores podem mandar alguém pra outro canal de voz: clique no nome da pessoa e escolha "Mover para outro canal de voz". Ela troca de canal sozinha em poucos segundos (mesmo que o canal peça aprovação).', c: 'Clique no nome da pessoa > 🔀 Mover para outro canal de voz.' },
