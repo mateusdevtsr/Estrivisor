@@ -100,6 +100,29 @@
             justify-content: center; font-size: 10px; font-weight: 700; color: #fff; flex-shrink: 0;
         }
         .sub-membro-voz.falando .mini-avatar { box-shadow: 0 0 0 2px #3bd671; }
+        .sub-membro-voz.clicavel { cursor: pointer; border-radius: 4px; }
+        .sub-membro-voz.clicavel:hover { background: var(--botao); color: var(--texto); }
+        .sub-membro-voz .sub-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        .sub-membro-voz .sub-mudo { font-size: 10px; opacity: 0.8; }
+        .selo-ao-vivo { margin-left: auto; flex-shrink: 0; background: #ed4245; color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; padding: 1px 5px; border-radius: 4px; text-transform: uppercase; }
+        /* A lista "EM <canal>" da direita repetia quem já aparece embaixo do canal, na esquerda. */
+        #titulo-membros, #lista-membros { display: none !important; }
+        /* Prévia da transmissão no perfil (entre o nome e as estatísticas/conquistas) */
+        .perfil-previa { position: relative; flex-shrink: 0; width: 100%; aspect-ratio: 16 / 9; margin: 14px 0 6px; border-radius: 10px; overflow: hidden; background: #000; display: flex; align-items: center; justify-content: center; color: var(--texto-fraco); font-size: 13px; text-align: center; padding: 0; }
+        .perfil-previa img, .perfil-previa video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+        .perfil-previa .selo-ao-vivo { position: absolute; top: 10px; left: 10px; margin: 0; font-size: 11px; padding: 2px 7px; }
+        .perfil-previa .previa-legenda { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 12px 8px; background: linear-gradient(transparent, rgba(0,0,0,0.75)); color: #e8e8e8; font-size: 12px; text-align: left; }
+        .perfil-previa .previa-aviso { padding: 0 24px; line-height: 1.45; }
+        /* Passar o mouse no "AO VIVO": prévia flutuante */
+        [data-previa-de] { cursor: zoom-in; }
+        .ao-vivo-texto { color: #ed4245; font-weight: 800; }
+        .previa-flutuante { position: fixed; z-index: 3000; width: 400px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; border: 1px solid var(--borda); box-shadow: 0 10px 32px rgba(0,0,0,0.55); pointer-events: none; display: flex; align-items: center; justify-content: center; color: var(--texto-fraco); font-size: 12.5px; text-align: center; }
+        .previa-flutuante img, .previa-flutuante video { width: 100%; height: 100%; object-fit: contain; display: block; }
+        .previa-flutuante .selo-ao-vivo { position: absolute; top: 8px; left: 8px; margin: 0; }
+        .previa-flutuante .previa-legenda { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 10px 7px; background: linear-gradient(transparent, rgba(0,0,0,0.75)); color: #e8e8e8; font-size: 11.5px; text-align: left; }
+        .previa-flutuante .previa-aviso { padding: 0 20px; line-height: 1.45; }
+        /* Com transmissão, o cartão do perfil fica mais largo (a prévia cresce junto) */
+        #tela-perfil .cartao-login.com-previa { width: min(820px, 94vw); max-width: min(820px, 94vw); }
 
         .painel-usuario {
             padding: 10px; border-top: 1px solid var(--borda); background: var(--painel2-vidro, var(--painel2));
@@ -1096,6 +1119,13 @@
         .notificacao { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; }
         .notificacao .nota-texto { flex: 1; line-height: 1.4; }
         .notificacao .nota-fechar { background: none; border: none; padding: 0 2px; font-size: 14px; line-height: 1.2; color: var(--texto-fraco); cursor: pointer; }
+        /* Aviso de mensagem direta: cartão clicável com foto, nome e o começo da mensagem */
+        .notificacao.aviso-dm { border-left-color: var(--acento); cursor: pointer; width: 320px; align-items: center; }
+        .notificacao.aviso-dm:hover { filter: brightness(1.12); }
+        .aviso-dm .avatar-participante { width: 38px; height: 38px; flex: 0 0 38px; font-size: 16px; }
+        .aviso-dm .aviso-dm-corpo { flex: 1; min-width: 0; }
+        .aviso-dm .aviso-dm-nome { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .aviso-dm .aviso-dm-texto { font-size: 12.5px; color: var(--texto-fraco); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
         .notificacao .nota-fechar:hover { color: var(--texto); background: none; }
         /* O que há de novo: resumido, com "ver tudo" */
         #novidades-corpo.resumido .novidades-extra { display: none; }
@@ -1545,7 +1575,7 @@
             <button class="cfg-item" data-cfg="video">🖥️ Vídeo e transmissão</button>
             <button class="cfg-item" data-cfg="aparencia">🎨 Aparência</button>
             <button class="cfg-item" data-cfg="flutuante">🪟 Janela flutuante <span class="cfg-novo" data-novo="flutuante">novo</span></button>
-            <button class="cfg-item" data-cfg="som">🔔 Sons do app</button>
+            <button class="cfg-item" data-cfg="som">🔔 Avisos e sons <span class="cfg-novo" data-novo="som">novo</span></button>
             <button class="cfg-item" data-cfg="discord">🎮 Discord</button>
             <button class="cfg-item" data-cfg="acesso" id="cfg-item-acesso" style="display:none;">🛡️ Administração <span id="cfg-badge-acesso" class="cfg-badge-acesso" style="display:none;"></span></button>
             <div class="cfg-nav-sep"></div>
@@ -1607,6 +1637,11 @@
                     <div class="cfg-linha-botoes"><button id="cfg-testar-mic">🎧 Testar microfone</button></div>
                     <div class="cfg-medidor"><div id="cfg-medidor-barra"></div><span id="cfg-limiar-marca" title="Ponto em que a porta de ruído abre"></span></div>
                     <div class="cfg-dica">O teste toca a sua voz de volta. Use fone de ouvido para não gerar microfonia. A barra mostra o nível do que o microfone está captando.</div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Microfone parou de funcionar?</div>
+                    <div class="cfg-linha-botoes"><button id="cfg-copiar-diag-mic">📋 Copiar diagnóstico do microfone</button></div>
+                    <div class="cfg-dica">Logo depois que o microfone parar (sem fechar o app), clique aqui e cole o texto numa mensagem. Ele mostra o que aconteceu com o microfone e com quais opções, pra descobrir a causa.</div>
                 </div>
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Ao entrar numa chamada</div>
@@ -1693,7 +1728,12 @@
             </section>
 
             <section class="cfg-painel" id="cfg-painel-som">
-                <h2>Sons do app</h2>
+                <h2>Avisos e sons</h2>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Mensagens diretas</div>
+                    <label class="cfg-check"><input type="checkbox" id="cfg-aviso-dm"><span><b>Avisar quando chegar mensagem direta</b><span>Aparece um aviso no canto da tela com quem mandou. Com o Estrivisor minimizado, na bandeja ou atrás de outra janela, o aviso aparece no canto do Windows. Clique no aviso para abrir a conversa.</span></span></label>
+                    <label class="cfg-check"><input type="checkbox" id="cfg-aviso-dm-texto"><span><b>Mostrar o texto da mensagem no aviso</b><span>Desligado, o aviso diz só quem mandou (bom se outras pessoas veem a sua tela).</span></span></label>
+                </div>
             </section>
 
             <section class="cfg-painel" id="cfg-painel-flutuante">
@@ -1791,6 +1831,8 @@
                 <span class="avatar-participante perfil-avatar" id="perfil-avatar"></span>
                 <div class="perfil-quem"><div class="perfil-nome" id="perfil-nome"></div><div class="perfil-desde" id="perfil-desde"></div></div>
             </div>
+            <!-- Está transmitindo a tela: a transmissão (ao vivo, se você está na mesma chamada) ou uma prévia -->
+            <div id="perfil-previa" class="perfil-previa" style="display:none;"></div>
             <div id="perfil-corpo"></div>
             <div class="perfil-botoes">
                 <button id="perfil-status" type="button" style="display:none;">🙂 Mudar meu status</button>

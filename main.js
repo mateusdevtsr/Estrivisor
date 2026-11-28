@@ -948,6 +948,31 @@ responder('ligacao-chegando', (evento, dados) => {
   }
   return true;
 });
+// ---- Aviso de mensagem direta no canto do Windows (com o app minimizado, na bandeja ou sem foco) ----
+let avisoDm = null;
+responder('avisar-dm', (evento, dados) => {
+  const limpar = (t, max) => String(t || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ').trim().slice(0, max);
+  const nome = limpar(dados && dados.nome, 40) || 'Alguém';
+  const texto = limpar(dados && dados.texto, 140) || 'Mandou uma mensagem';
+  const usuario = String((dados && dados.usuario) || '');
+  if (!/^(discord|local):[A-Za-z0-9-]{1,40}$/.test(usuario)) return false;
+  const j = janelaPrincipal;
+  if (!j || j.isDestroyed()) return false;
+  if (j.isVisible() && !j.isMinimized() && j.isFocused()) return false; // está olhando o app: o aviso de dentro basta
+  try { j.flashFrame(true); } catch (e) { /* sem suporte */ }
+  if (!Notification.isSupported()) return false;
+  try { if (avisoDm) avisoDm.close(); } catch (e) { /* já fechou */ }
+  avisoDm = new Notification({ title: '💬 ' + nome, body: texto, silent: true }); // o som é o do próprio app
+  avisoDm.on('click', () => {
+    if (j.isDestroyed()) return;
+    if (j.isMinimized()) j.restore();
+    j.show(); j.focus();
+    j.webContents.send('abrir-dm', usuario);
+  });
+  avisoDm.show();
+  return true;
+});
+
 // ---- Mensagem de susto: janela em tela cheia por cima de tudo (até de jogos em janela sem borda) ----
 let janelaSusto = null;
 let escSusto = false; // o Esc foi "pego" enquanto o susto está na tela

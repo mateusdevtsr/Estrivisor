@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   flutuanteDefinir: (ativa) => ipcRenderer.invoke('flutuante-definir', ativa),
   flutuanteEstado: (estado) => ipcRenderer.invoke('flutuante-estado', estado),
   ligacaoChegando: (dados) => ipcRenderer.invoke('ligacao-chegando', dados),
+  avisarDm: (dados) => ipcRenderer.invoke('avisar-dm', dados),
+  aoAbrirDm: (cb) => { ipcRenderer.removeAllListeners('abrir-dm'); ipcRenderer.on('abrir-dm', (_e, usuario) => cb(String(usuario || ''))); },
   inicioWindows: () => ipcRenderer.invoke('inicio-windows'),
   usuarioDiscord: () => ipcRenderer.invoke('usuario-discord'),
   aoMudarUsuarioDiscord: (cb) => { ipcRenderer.removeAllListeners('discord-usuario'); ipcRenderer.on('discord-usuario', () => cb()); },

@@ -121,7 +121,8 @@
   }
 
   // Monta: entrada -> filtro -> saída. Devolve { stream, trilha, no, contexto, ajustar(), parar() }.
-  async function criarCadeia(trilhaOuStream, opcoes) {
+  // aoEvento (opcional): avisa o app do que acontece com o filtro durante a chamada (pro diagnóstico).
+  async function criarCadeia(trilhaOuStream, opcoes, aoEvento) {
     const Contexto = raiz.AudioContext || raiz.webkitAudioContext;
     if (!Contexto || !raiz.AudioWorkletNode) throw new Error('Este sistema não tem suporte ao filtro avançado.');
     const contexto = new Contexto({ sampleRate: 48000, latencyHint: 'interactive' });
@@ -147,6 +148,15 @@
       ajustar(opcoes || {});
       if (!(await aviso)) throw new Error(erro || 'O filtro de ruído não iniciou.');
       if (contexto.state === 'suspended') await contexto.resume();
+      const avisar = (t) => { try { if (aoEvento) aoEvento(t); } catch (e) { /* o aviso não pode quebrar o filtro */ } };
+      // O Windows/Chromium pode PAUSAR o processamento de áudio (troca de aparelho, PC saindo da suspensão...).
+      // Pausado, o filtro manda silêncio: quem ouve acha que o microfone parou. Volta sozinho.
+      contexto.onstatechange = () => {
+        avisar('filtro: ' + contexto.state);
+        if (contexto.state === 'suspended' || contexto.state === 'interrupted') contexto.resume().then(() => avisar('filtro: voltou')).catch((e) => avisar('filtro: não voltou (' + e.message + ')'));
+      };
+      no.port.onmessage = (e) => { const m = e.data || {}; if (m.erro) avisar('filtro: erro ' + String(m.erro).slice(0, 120)); };
+      no.onprocessorerror = () => avisar('filtro: travou');
       return {
         stream: destino.stream,
         trilha: destino.stream.getAudioTracks()[0],
@@ -183,19 +193,20 @@
   }
 
   // Processador no formato que o LiveKit entende (track.setProcessor).
-  function criarProcessadorLiveKit(lerOpcoes) {
+  function criarProcessadorLiveKit(lerOpcoes, aoEvento) {
     let cadeia = null;
     return {
       name: 'estrivisor-ruido',
       processedTrack: undefined,
       async init(opts) {
         if (cadeia) cadeia.parar();
-        cadeia = await criarCadeia(opts.track, lerOpcoes());
+        cadeia = await criarCadeia(opts.track, lerOpcoes(), aoEvento);
         this.processedTrack = cadeia.trilha;
       },
       async restart(opts) { return this.init(opts); },
       async destroy() { if (cadeia) cadeia.parar(); cadeia = null; this.processedTrack = undefined; },
-      ajustar(o) { if (cadeia) cadeia.ajustar(o); }
+      ajustar(o) { if (cadeia) cadeia.ajustar(o); },
+      estado() { return cadeia ? cadeia.contexto.state : 'parado'; }
     };
   }
 

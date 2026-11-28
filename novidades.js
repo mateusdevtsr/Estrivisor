@@ -11,6 +11,19 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.15.8', titulo: 'Avisos de mensagem, prévia das transmissões e mover pessoas',
+      itens: [
+        { i: '🔴', t: '"Ao vivo" e prévia das transmissões', d: 'Quem está transmitindo a tela ganha o selo AO VIVO embaixo do canal de voz (na esquerda) e na lista de membros. Abra o perfil de quem está transmitindo (ou clique no nome e escolha "🔴 Ver a transmissão") e a transmissão aparece grande, logo embaixo do nome: ao vivo se você está na mesma chamada, ou uma prévia que se atualiza sozinha se não está.', c: 'Passe o mouse no AO VIVO pra uma prévia rápida, ou clique no nome > 🔴 Ver a transmissão.' },
+        { i: '🔀', t: 'Mover pessoas entre canais de voz', d: 'O dono do servidor, os administradores e os moderadores podem mandar alguém pra outro canal de voz: clique no nome da pessoa e escolha "Mover para outro canal de voz". Ela troca de canal sozinha em poucos segundos (mesmo que o canal peça aprovação).', c: 'Clique no nome da pessoa > 🔀 Mover para outro canal de voz.' },
+        { i: '🔢', t: 'Contador de mensagens não lidas corrigido', d: 'O número de não lidas, como (1) ou (4), às vezes não sumia mesmo depois de abrir o canal (acontecia quando a última mensagem tinha sido apagada). Agora zera ao abrir.', c: 'Funciona sozinho.' },
+        { i: '🧹', t: 'Lista da direita mais limpa', d: 'A lista "EM <canal>" que aparecia embaixo dos membros offline saiu: quem está na chamada já aparece embaixo do canal de voz, na esquerda. Lá, clique no nome pra ajustar o volume da pessoa (botão direito: mais opções), e um 🔇 mostra quem está com o microfone desligado.', c: 'Esquerda, embaixo do canal de voz.' },
+        { i: '💬', t: 'Aviso de mensagem direta', d: 'Quando um amigo te manda mensagem, aparece um aviso no canto da tela com a foto, o nome e o começo da mensagem. Com o Estrivisor minimizado, na bandeja ou atrás de um jogo, o aviso aparece no canto do Windows. Clique no aviso pra abrir a conversa.', c: 'Pra desligar ou esconder o texto: Configurações > Avisos e sons.' },
+        { i: '🎙️', t: 'Microfone volta sozinho', d: 'Se o microfone parar no meio da chamada (fone desconectou, o Windows trocou o aparelho ou o filtro de ruído travou), o app percebe e liga ele de novo sozinho, com um aviso. Antes você continuava "ligado" mas ninguém te ouvia até sair e entrar de novo.', c: 'Funciona sozinho.' },
+        { i: '📋', t: 'Diagnóstico do microfone', d: 'Se mesmo assim o microfone parar, logo depois clique em "Copiar diagnóstico do microfone" e mande o texto pra quem for te ajudar. Ele mostra o que aconteceu com o microfone (com horário) e as opções que você usa.', c: 'Configurações > Voz e áudio > "Microfone parou de funcionar?".' },
+        { i: '🔇', t: 'Aviso certo quando o microfone é pausado', d: 'Quando o Windows pausava o microfone (outro programa pegou o microfone, por exemplo), o app dizia que o dono do servidor tinha te mutado. Agora esse aviso só aparece quando o dono muta mesmo.', c: 'Funciona sozinho.' },
+      ]
+    },
+    {
       versao: '3.15.7', titulo: 'Entrar na voz mais rápido, tela de ligação e fotos de perfil',
       itens: [
         { i: '⚡', t: 'Entrar na sala de voz bem mais rápido', d: 'Ao clicar numa sala de voz, o app montava antes a lista de janelas que dá pra transmitir, tirando uma "foto" de cada janela aberta. Com jogos e muitas janelas abertas, isso segurava a entrada por até meio minuto. Agora você entra na hora, e a lista é montada em segundo plano, sem as fotos (que nem eram usadas).', c: 'Funciona sozinho.' },

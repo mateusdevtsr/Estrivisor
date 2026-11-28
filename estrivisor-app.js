@@ -993,12 +993,16 @@ function criarChat({ container, input, aoSemAcesso }) {
     let temMais = false;
     let ativo = false, carregou = false, enviando = false, carregandoAntigas = false;
     let token = 0, timer = null, ciclos = 0;
+    // Último número que o SERVIDOR já usou nessa conversa. Pode ser maior que a última mensagem que aparece
+    // (mensagem apagada também gasta um número): sem isso, o "(1)" de não lidas nunca sumia.
+    let ultimaServidor = 0;
+    const anotarUltima = (r) => { if (r && Number.isInteger(r.ultimaSeq) && r.ultimaSeq > ultimaServidor) ultimaServidor = r.ultimaSeq; };
 
     const maxSeq = () => (msgs.length ? msgs[msgs.length - 1].seq : 0);
     const noFundo = () => container.scrollHeight - container.scrollTop - container.clientHeight < 90;
     const descerAoFim = () => { container.scrollTop = container.scrollHeight; };
     const aVista = () => ativo && !document.hidden && document.hasFocus() && container.offsetParent !== null;
-    const marcarVisto = () => { if (cfg && msgs.length && aVista()) marcarLida(cfg.chaveLida, maxSeq()); };
+    const marcarVisto = () => { const seq = Math.max(maxSeq(), ultimaServidor); if (cfg && seq > 0 && aVista()) marcarLida(cfg.chaveLida, seq); };
 
     const mesmoDia = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
     function rotuloDia(ts) {
@@ -1107,12 +1111,13 @@ function criarChat({ container, input, aoSemAcesso }) {
         });
         if (!mudou) return;
         if (propria || fundo) descerAoFim();
-        if (propria && cfg) marcarLida(cfg.chaveLida, maxSeq()); else marcarVisto();
+        if (propria && cfg) marcarLida(cfg.chaveLida, Math.max(maxSeq(), ultimaServidor)); else marcarVisto();
     }
 
     async function carregarInicial(meu) {
         const r = await api('GET', `${cfg.caminho}?limite=50`);
         if (meu !== token) return;
+        anotarUltima(r);
         msgs = r.mensagens; temMais = r.temMais; carregou = true;
         desenharTudo(); descerAoFim(); marcarVisto();
     }
@@ -1120,10 +1125,11 @@ function criarChat({ container, input, aoSemAcesso }) {
         // De tempos em tempos confere as últimas 50: pega mensagens editadas ou apagadas por outras pessoas.
         const r = await api('GET', `${cfg.caminho}?limite=50`);
         if (meu !== token) return;
+        anotarUltima(r);
         const minimo = r.mensagens.length ? r.mensagens[0].seq : r.ultimaSeq + 1;
         const lista = msgs.filter((m) => m.seq < minimo).concat(r.mensagens);
         const assin = (l) => l.map((m) => m.seq + ':' + (m.editadoEm || 0) + ':' + (m.imagemRemovida ? 1 : 0) + ':' + window.Social.assinaturaReacoes(m.reacoes)).join(',');
-        if (assin(lista) === assin(msgs)) return;
+        if (assin(lista) === assin(msgs)) { marcarVisto(); return; }
         const fundo = noFundo();
         msgs = lista;
         desenharTudo();
@@ -1138,7 +1144,9 @@ function criarChat({ container, input, aoSemAcesso }) {
             else {
                 const r = await api('GET', `${cfg.caminho}?depois=${maxSeq()}`);
                 if (meu !== token) return;
+                anotarUltima(r);
                 if (r.mensagens.length) anexar(r.mensagens, false);
+                else if (naoLidas(cfg.chaveLida) > 0) marcarVisto(); // apagaram a última: zera o contador mesmo assim
                 ciclos++;
                 if (ciclos % 6 === 0) await sincronizar(meu);
             }
@@ -1284,7 +1292,7 @@ function criarChat({ container, input, aoSemAcesso }) {
 
     function abrir(novaCfg) {
         fechar();
-        cfg = novaCfg; ativo = true; carregou = false; msgs = []; temMais = false; ciclos = 0;
+        cfg = novaCfg; ativo = true; carregou = false; msgs = []; temMais = false; ciclos = 0; ultimaServidor = 0;
         token++;
         input.value = ''; limparAnexo();
         container.innerHTML = '<div class="rotulo-sistema">Carregando mensagens...</div>';
@@ -1365,7 +1373,18 @@ function textoDesconexao(motivo) {
     return 'Você foi desconectado da chamada (a conexão caiu). Entre no canal de novo.';
 }
 
-async function entrarCanalVoz(canal) {
+// Alguém da equipe (ou o dono do servidor) te mandou pra outro canal de voz do mesmo servidor.
+async function serMovido(m) {
+    if (typeof m.servidorId !== 'string' || typeof m.canalId !== 'string') return;
+    if (!canalVozAtual || canalVozAtual.chamada || servidorAtual.id !== m.servidorId) return; // só se ainda estiver na voz desse servidor
+    const canal = (servidorAtual.canais || []).find((c) => c.id === m.canalId && c.tipo === 'voz');
+    if (!canal || canal.id === canalVozAtual.id) return;
+    const por = typeof m.por === 'string' && m.por ? m.por.slice(0, 40) : 'A equipe';
+    mostrarNotificacao(`${por} te moveu para o canal "${canal.nome}".`, 'info');
+    await entrarCanalVoz(canal, { movido: true });
+}
+
+async function entrarCanalVoz(canal, { movido = false } = {}) {
     const usuario = obterNomeUsuario();
     if (!usuario) return mostrarNotificacao('Aguarde o perfil carregar ou defina seu nome primeiro.');
 
@@ -1381,7 +1400,7 @@ async function entrarCanalVoz(canal) {
     await sairCanalVoz(); // sai do canal anterior (ou cancela uma entrada que ainda estava em andamento)
 
     const minhaTentativa = ++tentativaVoz;
-    const precisaAprovacao = !canal.chamada && canal.aprovacao === true && servidorAtual.souDono !== true;
+    const precisaAprovacao = !movido && !canal.chamada && canal.aprovacao === true && servidorAtual.souDono !== true;
     conectandoVoz = true;
     avisoConexaoVoz = precisaAprovacao ? 'aguardando' : 'conectando';
     canalVozAtual = canal;
@@ -1503,7 +1522,15 @@ function registrarEventosDaVoz(sala) {
     sala.on(E.TrackMuted, (publicacao, participante) => {
         if (!atual()) return;
         if (participante === sala.localParticipant && publicacao.source === LivekitClient.Track.Source.Microphone && microfoneAtivo && reaplicandoAudio === 0) {
+            const mst = publicacao.track && publicacao.track.mediaStreamTrack;
+            if (mst && (mst.muted || mst.readyState === 'ended')) {
+                // Quem pausou foi o Windows (aparelho desligou, outro programa pegou o microfone...), não o dono.
+                diagMic('LiveKit: microfone mudo pelo sistema (' + (mst.readyState === 'ended' ? 'encerrado' : 'pausado') + ')');
+                atualizarListaMembros();
+                return;
+            }
             // Não foi você que desligou: o dono do servidor mutou o seu microfone.
+            diagMic('o dono do servidor mutou o seu microfone');
             microfoneAtivo = false;
             atualizarBotaoMicrofone();
             mostrarNotificacao('O dono do servidor mutou o seu microfone.', 'info');
@@ -1568,13 +1595,16 @@ function registrarEventosDaVoz(sala) {
         mostrarNotificacao('A transmissão parou (a janela transmitida foi fechada?).', 'info');
     });
 
+    sala.on(E.LocalTrackPublished, (pub) => { if (atual() && pub && pub.source === LivekitClient.Track.Source.Microphone) vigiarMicrofone(pub); });
     sala.on(E.Reconnecting, () => {
+        diagMic('conexão: reconectando');
         if (!atual()) return;
         avisoConexaoVoz = 'reconectando';
         atualizarStatusVozPersistente();
         mostrarNotificacao('Conexão instável: reconectando à chamada...');
     });
     sala.on(E.Reconnected, () => {
+        diagMic('conexão: reconectado');
         if (!atual()) return;
         avisoConexaoVoz = '';
         atualizarStatusVozPersistente();
@@ -2197,8 +2227,45 @@ function limparEstadoTransmissao() {
 }
 
 // Botões e status de "transmitindo" — o único lugar que mexe neles.
+// ---------- Prévia da transmissão (uma "foto" pequena pra quem olha o seu nome na lista) ----------
+let timerPrevia = null;
+async function enviarPreviaDaTela() {
+    if (!transmitindoAgora || !vozConectada() || !servidorAtual.id || (canalVozAtual && canalVozAtual.chamada)) return;
+    const pub = roomVoz.localParticipant.getTrackPublication(LivekitClient.Track.Source.ScreenShare);
+    const mst = pub && pub.videoTrack && pub.videoTrack.mediaStreamTrack;
+    if (!mst || mst.readyState !== 'live') return;
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([mst]);
+    try {
+        await v.play();
+        await new Promise((ok) => (v.readyState >= 2 && v.videoWidth ? ok() : v.addEventListener('loadeddata', ok, { once: true })));
+        // 640 de largura (nítida no perfil); se a imagem ficar pesada demais, manda uma menor.
+        let base64 = '';
+        for (const [largura, qualidade] of [[640, 0.62], [480, 0.5], [320, 0.5]]) {
+            const altura = Math.max(1, Math.round(largura * (v.videoHeight || 9) / (v.videoWidth || 16)));
+            const c = document.createElement('canvas'); c.width = largura; c.height = Math.min(altura, Math.round(largura * 0.75));
+            c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+            base64 = c.toDataURL('image/jpeg', qualidade).split(',')[1] || '';
+            if (base64.length < 150000) break;
+        }
+        if (base64 && base64.length < 150000) await api('POST', `/servidores/${servidorAtual.id}/previa-tela`, { imagem: base64 });
+    } catch (e) { /* sem prévia dessa vez: tenta na próxima */ }
+    finally { v.pause(); v.srcObject = null; }
+}
+function controlarPreviaDaTela(ativa) {
+    clearInterval(timerPrevia); timerPrevia = null;
+    if (ativa) {
+        setTimeout(enviarPreviaDaTela, 2500); // a primeira logo que a transmissão começa
+        timerPrevia = setInterval(enviarPreviaDaTela, 10000);
+    } else if (servidorAtual.id) {
+        api('POST', `/servidores/${servidorAtual.id}/previa-tela`, { imagem: null }).catch(() => {});
+    }
+}
+
 function marcarTransmissao(ativa) {
+    const mudou = transmitindoAgora !== ativa;
     transmitindoAgora = ativa;
+    if (mudou) { controlarPreviaDaTela(ativa); fazerPing(); } // "AO VIVO" pros outros sem esperar o próximo aviso
     document.getElementById('btn-transmitir-voz').style.display = ativa ? 'none' : 'inline-block';
     document.getElementById('btn-parar-voz').style.display = ativa ? 'inline-block' : 'none';
     document.getElementById('select-qualidade').disabled = ativa;
@@ -3743,6 +3810,68 @@ function somDeMensagem(chaveConversa, seq) {
     if (!(seq > (somMensagemSeq[chaveConversa] || 0))) return;
     somMensagemSeq[chaveConversa] = seq;
     tocarSomApp(String(chaveConversa).startsWith('d:') ? 'dm' : 'mensagem');
+    if (String(chaveConversa).startsWith('d:')) avisarDm(String(chaveConversa).slice(2), seq);
+}
+
+// ---------- Aviso de mensagem direta (canto da tela) ----------
+const CHAVE_AVISO_DM = 'estrivisor_aviso_dm';
+let prefsAvisoDm = { ligado: true, texto: true };
+try { const p = JSON.parse(localStorage.getItem(CHAVE_AVISO_DM) || 'null'); if (p && typeof p === 'object') prefsAvisoDm = { ligado: p.ligado !== false, texto: p.texto !== false }; } catch (e) { /* usa o padrão */ }
+(function ligarOpcoesAvisoDm() {
+    const ligado = document.getElementById('cfg-aviso-dm'), texto = document.getElementById('cfg-aviso-dm-texto');
+    const mostrar = () => { ligado.checked = prefsAvisoDm.ligado; texto.checked = prefsAvisoDm.texto; texto.disabled = !prefsAvisoDm.ligado; };
+    const salvar = () => { prefsAvisoDm = { ligado: ligado.checked, texto: texto.checked }; try { localStorage.setItem(CHAVE_AVISO_DM, JSON.stringify(prefsAvisoDm)); } catch (e) {} mostrar(); };
+    ligado.addEventListener('change', salvar); texto.addEventListener('change', salvar);
+    mostrar();
+})();
+if (window.electronAPI && typeof window.electronAPI.aoAbrirDm === 'function') {
+    window.electronAPI.aoAbrirDm((usuario) => { if ((amigosEstado.amigos || []).some((a) => a.usuario === usuario)) abrirAmigos('amigos', usuario); });
+}
+const avisoDmMostrado = {}; // usuario -> última mensagem já avisada
+async function avisarDm(usuario, seq) {
+    if (!prefsAvisoDm.ligado || !(seq > (avisoDmMostrado[usuario] || 0))) return;
+    avisoDmMostrado[usuario] = seq;
+    const olhando = document.visibilityState === 'visible' && document.hasFocus();
+    if (olhando && dmAtual && dmAtual.usuario === usuario && chatDm.ativo()) return; // já está lendo essa conversa
+    const amigo = (amigosEstado.amigos || []).find((a) => a.usuario === usuario);
+    let msg = null;
+    try {
+        const d = await api('GET', `/dm/${encodeURIComponent(usuario)}/mensagens?depois=${Math.max(0, seq - 1)}&limite=5`);
+        const lista = d.mensagens || [];
+        msg = lista.filter((m) => m.usuario === usuario).pop() || null;
+        if (lista.length && !msg) return; // a mensagem nova é sua (mandada de outro aparelho)
+    } catch (e) { /* sem o texto, avisa só quem mandou */ }
+    const nome = (msg && msg.nome) || (amigo && amigo.nome) || 'Alguém';
+    const avatar = (msg && msg.avatar) || (amigo && amigo.avatar) || null;
+    const texto = !prefsAvisoDm.texto || !msg ? 'Mandou uma mensagem' : (msg.texto ? String(msg.texto).replace(/\s+/g, ' ').trim() : (msg.imagem ? '📷 Mandou uma imagem' : 'Mandou uma mensagem'));
+    mostrarCartaoDm(usuario, nome, avatar, texto);
+    avisarFlutuante('💬 ' + nome + ' mandou mensagem');
+    if (window.electronAPI && typeof window.electronAPI.avisarDm === 'function') window.electronAPI.avisarDm({ usuario, nome, texto: texto.slice(0, 140) }).catch(() => {});
+}
+function mostrarCartaoDm(usuario, nome, avatar, texto) {
+    const container = document.getElementById('container-notificacoes');
+    [...container.querySelectorAll('.aviso-dm')].filter((c) => c.dataset.usuario === usuario).forEach((c) => c.remove()); // um por pessoa
+    const avisos = container.querySelectorAll('.aviso-dm');
+    if (avisos.length >= 3) avisos[0].remove();
+    const cartao = document.createElement('div');
+    cartao.className = 'notificacao aviso-dm';
+    cartao.dataset.usuario = usuario;
+    cartao.setAttribute('role', 'button');
+    cartao.title = 'Abrir a conversa';
+    const av = document.createElement('span'); av.className = 'avatar-participante';
+    aplicarAvatar(av, usuario, nome, avatar);
+    const corpo = document.createElement('div'); corpo.className = 'aviso-dm-corpo';
+    const n = document.createElement('div'); n.className = 'aviso-dm-nome'; n.textContent = '💬 ' + nome;
+    const t = document.createElement('div'); t.className = 'aviso-dm-texto'; t.textContent = texto.slice(0, 200);
+    corpo.append(n, t);
+    const fechar = document.createElement('button'); fechar.className = 'nota-fechar'; fechar.textContent = '✕'; fechar.title = 'Fechar';
+    fechar.addEventListener('click', (e) => { e.stopPropagation(); cartao.remove(); });
+    cartao.addEventListener('click', () => { cartao.remove(); abrirAmigos('amigos', usuario); });
+    cartao.append(av, corpo, fechar);
+    container.appendChild(cartao);
+    let tempo = setTimeout(() => cartao.remove(), 8000);
+    cartao.addEventListener('mouseenter', () => clearTimeout(tempo)); // parado em cima: não some
+    cartao.addEventListener('mouseleave', () => { tempo = setTimeout(() => cartao.remove(), 4000); });
 }
 
 (function ligarSons() {
@@ -4419,15 +4548,18 @@ function atualizarSubMembrosVoz() {
                 const nome = p.name || p.identity || '?';
                 const falando = identidadesFalando.has(p.identity);
                 const div = document.createElement('div');
-                div.className = 'sub-membro-voz' + (falando ? ' falando' : '');
+                div.className = 'sub-membro-voz clicavel' + (falando ? ' falando' : '');
                 div.dataset.identidade = p.identity;
-                div.innerHTML = `<span class="mini-avatar"></span><span>${escaparHtml(nome)}</span>`;
-                aplicarAvatar(div.querySelector('.mini-avatar'), p.identity, nome, avatarDoParticipante(p, p === roomVoz.localParticipant ? avatarUsuarioAtual : null));
-                // Botão direito no nome (embaixo do canal, na lateral) abre o mesmo menu.
                 const ehVoce = p === roomVoz.localParticipant;
+                const transmitindo = [...p.videoTrackPublications.values()].some(pub => pub.source === LivekitClient.Track.Source.ScreenShare);
+                const micLigado = ehVoce ? microfoneAtivo : p.isMicrophoneEnabled === true;
+                div.innerHTML = `<span class="mini-avatar"></span><span class="sub-nome">${escaparHtml(nome)}</span>${micLigado ? '' : '<span class="sub-mudo" title="Microfone desligado">🔇</span>'}${transmitindo ? `<span class="selo-ao-vivo" data-previa-de="${escaparHtml(p.identity)}">Ao vivo</span>` : ''}`;
+                aplicarAvatar(div.querySelector('.mini-avatar'), p.identity, nome, avatarDoParticipante(p, ehVoce ? avatarUsuarioAtual : null));
+                // Clique: volume da pessoa (o que ficava na lista da direita). Botão direito: o menu completo.
+                div.addEventListener('click', (e) => abrirPainelAudio(p.identity, nome, ehVoce, e.clientX, e.clientY, transmitindo, div));
                 div.addEventListener('contextmenu', (e) => {
                     e.preventDefault();
-                    abrirMenuContexto(p.identity, nome, ehVoce, e.clientX, e.clientY, [...p.videoTrackPublications.values()].some(pub => pub.source === LivekitClient.Track.Source.ScreenShare));
+                    abrirMenuContexto(p.identity, nome, ehVoce, e.clientX, e.clientY, transmitindo);
                 });
                 sub.appendChild(div);
             });
@@ -4438,9 +4570,13 @@ function atualizarSubMembrosVoz() {
         presencaParticipantes.forEach((info, identity) => {
             if (info.canalVoz !== canal.id) return;
             const div = document.createElement('div');
-            div.className = 'sub-membro-voz';
-            div.innerHTML = `<span class="mini-avatar"></span><span>${escaparHtml(info.nome)}</span>`;
+            div.className = 'sub-membro-voz clicavel';
+            div.innerHTML = `<span class="mini-avatar"></span><span class="sub-nome">${escaparHtml(info.nome)}</span>${info.transmitindo ? `<span class="selo-ao-vivo" data-previa-de="${escaparHtml(identity)}">Ao vivo</span>` : ''}`;
             aplicarAvatar(div.querySelector('.mini-avatar'), identity, info.nome, info.avatar);
+            if (identity !== obterIdentidadeUsuario()) {
+                div.addEventListener('click', (e) => abrirMenuPessoa(e.clientX, e.clientY, identity, info.nome));
+                div.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenuPessoa(e.clientX, e.clientY, identity, info.nome); });
+            }
             sub.appendChild(div);
         });
     });
@@ -4525,10 +4661,12 @@ async function abrirPerfil(usuario) {
         if (!d) throw new Error('Resposta inesperada do servidor.');
         desenharPerfil(d);
         document.getElementById('tela-perfil').style.display = 'flex';
-        document.getElementById('perfil-fechar').focus();
+        mostrarPreviaNoPerfil(String(usuario));
+        document.getElementById('perfil-fechar').focus({ preventScroll: true }); // abre mostrando o topo (nome e transmissão)
+        document.querySelector('#tela-perfil .cartao-login').scrollTop = 0;
     } catch (err) { mostrarNotificacao(err.status === 403 ? 'Esta pessoa deixou o perfil privado.' : 'Não consegui abrir o perfil: ' + err.message); }
 }
-function fecharPerfil() { perfilEmAbertura++; document.getElementById('tela-perfil').style.display = 'none'; }
+function fecharPerfil() { perfilEmAbertura++; pararPreviaNoPerfil(); document.getElementById('tela-perfil').style.display = 'none'; }
 document.getElementById('perfil-fechar').addEventListener('click', fecharPerfil);
 document.getElementById('tela-perfil').addEventListener('click', (e) => { if (e.target.id === 'tela-perfil') fecharPerfil(); });
 document.getElementById('tela-perfil').addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharPerfil(); });
@@ -4645,7 +4783,8 @@ function aplicarOnline(lista) {
             canalVoz: typeof p.canalVoz === 'string' ? p.canalVoz : null,
             status: window.Social.limparStatus(p.status),
             conta: typeof p.conta === 'string' ? p.conta.slice(0, 40) : '',
-            avatar: urlAvatarSegura(p.avatar)
+            avatar: urlAvatarSegura(p.avatar),
+            transmitindo: p.transmitindo === true && typeof p.canalVoz === 'string'
         });
     });
     atualizarListaOnline();
@@ -5318,7 +5457,7 @@ function atualizarListaOnline() {
             <span class="avatar-participante"></span>
             <span class="info-membro">
                 <span>${htmlNomeComConta(info.nome, info.conta)}</span>
-                ${canal ? `<span class="legenda-canal-voz">🔊 ${escaparHtml(canal.nome)}</span>` : ''}
+                ${canal ? `<span class="legenda-canal-voz">🔊 ${escaparHtml(canal.nome)}${info.transmitindo ? ` · <span class="ao-vivo-texto" data-previa-de="${escaparHtml(identity)}">AO VIVO</span>` : ''}</span>` : ''}
                 ${info.status ? `<span class="legenda-status" title="${escaparHtml(info.status)}">${escaparHtml(info.status)}</span>` : ''}
             </span>`;
         aplicarAvatar(item.querySelector('.avatar-participante'), identity, info.nome, info.avatar);
@@ -6751,7 +6890,7 @@ async function aplicarFiltroRuidoNaChamada() {
         if (filtroRuidoNecessario()) {
             if (processadorRuido && trilha.getProcessor() === processadorRuido) processadorRuido.ajustar(opcoesFiltroRuido());
             else {
-                processadorRuido = window.Ruido.criarProcessadorLiveKit(opcoesFiltroRuido); await trilha.setProcessor(processadorRuido);
+                processadorRuido = window.Ruido.criarProcessadorLiveKit(opcoesFiltroRuido, aoEventoDoFiltro); await trilha.setProcessor(processadorRuido);
                 if (prefsAudio.efeito !== 'nenhum') mostrarNotificacao('Efeito de voz ligado: ' + nomeDoEfeito(prefsAudio.efeito), 'info');
             }
         } else if (trilha.getProcessor()) { await trilha.stopProcessor(); processadorRuido = null; }
@@ -6793,6 +6932,94 @@ function capturaConfere(mediaTrack) {
 }
 
 // Tira o microfone da chamada (com o filtro) e publica um novo, do zero.
+// ---------- Diagnóstico e proteção do microfone ----------
+// Guarda os últimos acontecimentos do microfone (com horário) pra descobrir por que ele "parou".
+// Configurações > Voz e áudio > "Copiar diagnóstico do microfone".
+const registroMic = [];
+function diagMic(texto) {
+    const h = new Date();
+    const dois = (n) => String(n).padStart(2, '0');
+    registroMic.push(`${dois(h.getHours())}:${dois(h.getMinutes())}:${dois(h.getSeconds())}  ${texto}`);
+    if (registroMic.length > 150) registroMic.splice(0, registroMic.length - 150);
+}
+let refazendoMicSozinho = false;
+async function refazerMicrofoneSozinho(motivo) {
+    if (refazendoMicSozinho || !vozConectada() || !microfoneAtivo || reaplicandoAudio > 0) return;
+    refazendoMicSozinho = true;
+    diagMic('religando o microfone: ' + motivo);
+    reaplicandoAudio++;
+    try {
+        await new Promise((ok) => setTimeout(ok, 800)); // o Windows costuma trocar o aparelho em seguida
+        if (!vozConectada() || !microfoneAtivo) return;
+        const t = await montarMicrofoneDeNovo();
+        diagMic(t ? 'microfone religado: ' + ((t.mediaStreamTrack && t.mediaStreamTrack.label) || 'ok') : 'não consegui religar');
+        mostrarNotificacao(t ? 'O microfone tinha parado (' + motivo + '). Liguei de novo.' : 'O microfone parou (' + motivo + ') e não consegui religar. Confira o aparelho em Configurações > Voz e áudio.', t ? 'info' : undefined);
+    } catch (e) {
+        diagMic('erro ao religar: ' + e.message);
+        mostrarNotificacao('O microfone parou (' + motivo + ') e não consegui religar: ' + e.message);
+    } finally {
+        refazendoMicSozinho = false;
+        setTimeout(() => { reaplicandoAudio = Math.max(0, reaplicandoAudio - 1); }, 500);
+    }
+}
+// Fica de olho no microfone que está indo pra chamada.
+function vigiarMicrofone(pub) {
+    const mst = pub && pub.track && pub.track.mediaStreamTrack;
+    if (!mst || mst.__vigiado) return;
+    mst.__vigiado = true;
+    const s = mst.getSettings ? mst.getSettings() : {};
+    diagMic(`microfone em uso: "${mst.label || '?'}" (eco ${s.echoCancellation ? 'sim' : 'não'}, ruído ${s.noiseSuppression ? 'sim' : 'não'}, volume automático ${s.autoGainControl ? 'sim' : 'não'})`);
+    // "ended": o aparelho sumiu (desconectou, fone Bluetooth desligou, driver reiniciou). Sem isso, a chamada fica muda.
+    mst.addEventListener('ended', () => {
+        diagMic('o Windows ENCERROU o microfone');
+        if (roomVoz && pub.track && pub.track.mediaStreamTrack === mst) refazerMicrofoneSozinho('o aparelho desconectou ou foi trocado');
+    });
+    mst.addEventListener('mute', () => diagMic('o Windows PAUSOU o microfone (outro programa pegou ou o aparelho dormiu)'));
+    mst.addEventListener('unmute', () => diagMic('o Windows liberou o microfone de novo'));
+}
+function aoEventoDoFiltro(texto) {
+    diagMic(texto);
+    if (/erro|travou|não voltou/.test(texto)) {
+        processadorRuido = null;
+        refazerMicrofoneSozinho('o filtro de ruído travou');
+    }
+}
+// Troca de aparelhos do Windows durante a chamada (plugou/desplugou fone, Bluetooth...).
+navigator.mediaDevices.addEventListener('devicechange', async () => {
+    if (!vozConectada()) return;
+    try {
+        const lista = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+        const escolhido = prefsAudio.microfoneId;
+        const sumiu = escolhido && escolhido !== 'default' && !lista.some((d) => d.deviceId === escolhido);
+        diagMic(`aparelhos mudaram: ${lista.length} microfone(s)` + (sumiu ? ' — o microfone escolhido NÃO está mais conectado' : ''));
+        if (sumiu) mostrarNotificacao('O microfone escolhido nas configurações foi desconectado.', 'info');
+        const pub = roomVoz.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
+        if (pub) vigiarMicrofone(pub);
+    } catch (e) { /* só diagnóstico */ }
+});
+// Texto pra copiar e mandar (sem nada pessoal além do nome do aparelho).
+async function textoDiagnosticoMic() {
+    const linhas = [];
+    linhas.push('Estrivisor ' + (typeof versaoDoApp === 'string' ? versaoDoApp : '') + ' — diagnóstico do microfone — ' + new Date().toLocaleString('pt-BR'));
+    try {
+        const lista = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+        linhas.push('Microfones no PC: ' + lista.map((d) => (d.label || '?') + (d.deviceId === prefsAudio.microfoneId ? ' [escolhido]' : '')).join(' | '));
+    } catch (e) { linhas.push('Microfones no PC: não consegui listar'); }
+    linhas.push(`Opções: eco ${prefsAudio.eco ? 'sim' : 'não'}, ruído ${prefsAudio.ruido ? 'sim' : 'não'}, volume automático ${prefsAudio.ganho ? 'sim' : 'não'}, ruído avançado ${prefsAudio.ruidoAvancado ? 'sim' : 'não'}, porta de ruído ${prefsAudio.porta ? 'sim (limiar ' + prefsAudio.limiarPorta + ')' : 'não'}, efeito ${prefsAudio.efeito}`);
+    if (vozConectada()) {
+        const pub = roomVoz.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
+        const mst = pub && pub.track && pub.track.mediaStreamTrack;
+        linhas.push(`Agora: na chamada, microfone ${microfoneAtivo ? 'ligado' : 'desligado'}${surdoAtivo ? ', surdo' : ''}; na chamada aparece ${pub ? (pub.isMuted ? 'mudo' : 'ligado') : 'sem microfone'}; aparelho ${mst ? `"${mst.label}" (${mst.readyState}${mst.muted ? ', pausado pelo Windows' : ''})` : '-'}; filtro ${processadorRuido && processadorRuido.estado ? processadorRuido.estado() : 'desligado'}`);
+    } else linhas.push('Agora: fora de chamada');
+    linhas.push('', 'Acontecimentos:', ...(registroMic.length ? registroMic : ['(nenhum ainda)']));
+    return linhas.join('\n');
+}
+document.getElementById('cfg-copiar-diag-mic').addEventListener('click', async () => {
+    const texto = await textoDiagnosticoMic();
+    try { await navigator.clipboard.writeText(texto); mostrarNotificacao('Diagnóstico copiado. Cole numa mensagem pra quem for te ajudar.', 'info'); }
+    catch (e) { mostrarNotificacao('Não consegui copiar o diagnóstico.'); }
+});
+
 async function montarMicrofoneDeNovo() {
     const lp = roomVoz.localParticipant;
     const pub = lp.getTrackPublication(LivekitClient.Track.Source.Microphone);
@@ -8765,6 +8992,7 @@ async function checarLigacoes() {
     catch (err) { if (err.status === 404) servidorSemLigacoesAte = Date.now() + 5 * 60 * 1000; return; }
     finally { checandoLigacoes = false; }
     if (d && idLigacaoValido(d.susto) && d.susto !== ultimoSustoPego) { ultimoSustoPego = d.susto; receberSusto(d.susto); }
+    if (d && d.mover && typeof d.mover === 'object') serMovido(d.mover);
     const recebendo = (d && Array.isArray(d.recebendo) ? d.recebendo : []).filter((c) => c && idLigacaoValido(c.id) && !ligacoesIgnoradas.has(c.id));
     const minhas = d && Array.isArray(d.minhas) ? d.minhas : [];
     const l = ligacaoAtiva;
@@ -8848,6 +9076,157 @@ function itemAmizade(usuario) {
 function abrirMenuPessoa(x, y, usuario, nome) {
     abrirMenu(x, y, () => ({ cabecalho: nome, itens: itensDePessoa(String(usuario), nome) }));
 }
+
+// ---------- Transmissão no perfil ----------
+// Na mesma chamada: a transmissão AO VIVO (o vídeo de verdade). Fora dela: uma prévia que se atualiza sozinha.
+let previaPerfil = null; // { usuario, timer, trilha, video }
+function pararPreviaNoPerfil() {
+    if (!previaPerfil) return;
+    clearInterval(previaPerfil.timer);
+    if (previaPerfil.trilha && previaPerfil.video) { try { previaPerfil.trilha.detach(previaPerfil.video); } catch (e) { /* já saiu */ } }
+    previaPerfil = null;
+    const caixa = document.getElementById('perfil-previa');
+    caixa.replaceChildren(); caixa.style.display = 'none';
+    caixa.parentElement.classList.remove('com-previa');
+}
+// Passar o mouse num "AO VIVO" (lista da direita ou embaixo do canal de voz): a prévia aparece flutuando ao lado.
+let previaFlutuante = null; // { el, alvo, timer, atualizar, trilha, video }
+function esconderPreviaFlutuante() {
+    const p = previaFlutuante;
+    if (!p) return;
+    previaFlutuante = null;
+    clearTimeout(p.timer); clearInterval(p.atualizar); clearInterval(p.vigia);
+    if (p.trilha && p.video) { try { p.trilha.detach(p.video); } catch (e) { /* já saiu */ } }
+    if (p.el) p.el.remove();
+}
+function posicionarPreviaFlutuante(el, alvo) {
+    const r = alvo.getBoundingClientRect();
+    const larg = el.offsetWidth || 400, alt = el.offsetHeight || 225;
+    const W = window.innerWidth, H = window.innerHeight;
+    // Lista da direita: abre à esquerda do selo. Lateral esquerda: abre à direita.
+    let left = r.left > W / 2 ? r.left - larg - 12 : r.right + 12;
+    left = Math.max(8, Math.min(left, W - larg - 8));
+    const top = Math.max(8, Math.min(r.top + r.height / 2 - alt / 2, H - alt - 8));
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+}
+function mostrarPreviaFlutuante(alvo, usuario) {
+    esconderPreviaFlutuante();
+    const estado = { el: null, alvo, timer: null, atualizar: null, trilha: null, video: null };
+    previaFlutuante = estado;
+    estado.timer = setTimeout(async () => { // um instante de espera: passar o mouse de raspão não abre nada
+        if (previaFlutuante !== estado || !alvo.isConnected) return esconderPreviaFlutuante();
+        const el = document.createElement('div');
+        el.className = 'previa-flutuante';
+        estado.el = el;
+        const selo = () => { const s = document.createElement('span'); s.className = 'selo-ao-vivo'; s.textContent = 'Ao vivo'; return s; };
+        const legenda = (t) => { const l = document.createElement('div'); l.className = 'previa-legenda'; l.textContent = t; return l; };
+        const nome = (presencaParticipantes.get(usuario) || {}).nome || '';
+        const trilha = trilhaDeTelaDe(usuario);
+        if (trilha) {
+            const video = trilha.attach(); video.muted = true; video.playsInline = true;
+            estado.trilha = trilha; estado.video = video;
+            el.replaceChildren(video, selo(), legenda(nome ? `${nome} · ao vivo` : 'Ao vivo'));
+        } else {
+            el.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'Carregando a prévia…' }));
+            const buscar = async () => {
+                try {
+                    const d = await api('GET', `/servidores/${servidorAtual.id}/previa-tela/${encodeURIComponent(usuario)}`);
+                    if (previaFlutuante !== estado) return;
+                    if (!d || typeof d.imagem !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(d.imagem)) throw new Error('sem prévia');
+                    const img = document.createElement('img'); img.alt = ''; img.src = d.imagem;
+                    el.replaceChildren(img, selo(), legenda((nome ? nome + ' · ' : '') + 'prévia da transmissão'));
+                } catch (e) {
+                    if (previaFlutuante === estado && !el.querySelector('img')) el.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'A prévia aparece em alguns segundos (quem transmite precisa estar com o Estrivisor atualizado).' }));
+                }
+            };
+            if (servidorAtual.id) { buscar(); estado.atualizar = setInterval(buscar, 8000); }
+        }
+        document.body.appendChild(el);
+        posicionarPreviaFlutuante(el, alvo);
+        // As listas se redesenham a cada poucos segundos: segue o "AO VIVO" novo enquanto o mouse estiver em cima.
+        estado.vigia = setInterval(() => {
+            if (previaFlutuante !== estado) return;
+            if (estado.alvo.isConnected && estado.alvo.matches(':hover')) return;
+            const novo = [...document.querySelectorAll('[data-previa-de]')].find((x) => x.dataset.previaDe === usuario && x.matches(':hover'));
+            if (novo) { estado.alvo = novo; posicionarPreviaFlutuante(el, novo); } else esconderPreviaFlutuante();
+        }, 400);
+    }, 220);
+}
+document.addEventListener('mouseover', (e) => {
+    const alvo = e.target && e.target.closest ? e.target.closest('[data-previa-de]') : null;
+    if (!alvo) return;
+    if (previaFlutuante && previaFlutuante.alvo === alvo) return;
+    mostrarPreviaFlutuante(alvo, alvo.dataset.previaDe);
+});
+document.addEventListener('mouseout', (e) => {
+    if (!previaFlutuante) return;
+    const saiu = e.target && e.target.closest ? e.target.closest('[data-previa-de]') : null;
+    if (saiu && saiu === previaFlutuante.alvo && !(e.relatedTarget && saiu.contains(e.relatedTarget))) esconderPreviaFlutuante();
+});
+window.addEventListener('blur', esconderPreviaFlutuante);
+
+function trilhaDeTelaDe(usuario) {
+    if (!vozConectada()) return null;
+    const p = usuario === obterIdentidadeUsuario() ? roomVoz.localParticipant : roomVoz.remoteParticipants.get(usuario);
+    const pub = p && p.getTrackPublication(LivekitClient.Track.Source.ScreenShare);
+    return pub && pub.videoTrack ? pub.videoTrack : null;
+}
+function mostrarPreviaNoPerfil(usuario) {
+    pararPreviaNoPerfil();
+    const caixa = document.getElementById('perfil-previa');
+    const info = presencaParticipantes.get(usuario);
+    const eu = usuario === obterIdentidadeUsuario();
+    const trilha = trilhaDeTelaDe(usuario);
+    if (!trilha && !(info && info.transmitindo) && !(eu && transmitindoAgora)) return;
+    const selo = () => { const s = document.createElement('span'); s.className = 'selo-ao-vivo'; s.textContent = 'Ao vivo'; return s; };
+    const legenda = (t) => { const l = document.createElement('div'); l.className = 'previa-legenda'; l.textContent = t; return l; };
+    caixa.style.display = 'flex';
+    caixa.parentElement.classList.add('com-previa');
+    previaPerfil = { usuario, timer: null, trilha: null, video: null };
+    if (trilha) {
+        const video = trilha.attach();
+        video.muted = true; video.playsInline = true;
+        previaPerfil.trilha = trilha; previaPerfil.video = video;
+        caixa.replaceChildren(video, selo(), legenda('Transmissão ao vivo'));
+        return;
+    }
+    const estado = previaPerfil;
+    caixa.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'Carregando a prévia da transmissão…' }));
+    const buscar = async () => {
+        if (previaPerfil !== estado || document.getElementById('tela-perfil').style.display === 'none') return pararPreviaNoPerfil();
+        try {
+            const d = await api('GET', `/servidores/${servidorAtual.id}/previa-tela/${encodeURIComponent(usuario)}`);
+            if (previaPerfil !== estado) return;
+            if (!d || typeof d.imagem !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(d.imagem)) throw new Error('sem prévia');
+            const img = document.createElement('img'); img.alt = 'Prévia da transmissão'; img.src = d.imagem;
+            const seg = Math.max(0, Math.round((Date.now() - (Number(d.ts) || Date.now())) / 1000));
+            caixa.replaceChildren(img, selo(), legenda(`Prévia da transmissão · atualizada ${seg < 5 ? 'agora' : `há ${seg} s`} (entre na chamada pra assistir)`));
+        } catch (e) {
+            if (previaPerfil !== estado) return;
+            if (e.status === 404 && !caixa.querySelector('img')) caixa.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'Transmitindo a tela. A prévia aparece em alguns segundos (quem transmite precisa estar com o Estrivisor atualizado).' }));
+        }
+    };
+    if (servidorAtual.id) { buscar(); estado.timer = setInterval(buscar, 8000); }
+}
+// Mover alguém para outro canal de voz (dono do servidor, administradores e moderadores).
+function itemMoverPessoa(usuario, nome) {
+    const info = presencaParticipantes.get(usuario);
+    if (!info || !info.canalVoz || !(servidorAtual.souDono || acessoAdmin)) return null;
+    const outros = (servidorAtual.canais || []).filter((c) => c.tipo === 'voz' && c.id !== info.canalVoz);
+    if (!outros.length) return null;
+    return {
+        id: 'mover', rotulo: '🔀 Mover para outro canal de voz',
+        submenu: () => [{ titulo: 'Mover ' + String(nome || '').slice(0, 24) + ' para:' }, ...outros.map((c) => ({
+            rotulo: '🔊 ' + c.nome,
+            acao: async () => {
+                try {
+                    await api('POST', `/servidores/${servidorAtual.id}/mover`, { usuario, canal: c.id });
+                    mostrarNotificacao(`${nome} vai pro canal "${c.nome}" em alguns segundos.`, 'info');
+                } catch (err) { mostrarNotificacao('Não consegui mover: ' + err.message); }
+            }
+        }))]
+    };
+}
 // As opções sobre uma pessoa (usadas no menu da lista de membros e no menu de quem está na chamada).
 // naChamada = o menu veio da lista da chamada (não mostra "entrar na chamada").
 function itensDePessoa(usuario, nome, { naChamada = false } = {}) {
@@ -8856,6 +9235,7 @@ function itensDePessoa(usuario, nome, { naChamada = false } = {}) {
     const idDiscord = /^discord:(\d+)$/.exec(usuario);
     {
         const itens = [{ id: 'perfil', rotulo: ehEu ? '👤 Ver o meu perfil' : '👤 Ver perfil', acao: () => abrirPerfil(usuario) }];
+        { const info = presencaParticipantes.get(usuario); if (info && info.transmitindo) itens.unshift({ id: 'ver-tela', rotulo: '🔴 Ver a transmissão (prévia)', acao: () => abrirPerfil(usuario) }); }
         if (ehEu) {
             itens.push({ id: 'status', rotulo: '💬 Mudar o meu status', acao: () => editarStatusPersonalizado() });
         } else {
@@ -8872,6 +9252,7 @@ function itensDePessoa(usuario, nome, { naChamada = false } = {}) {
         itens.push({ id: 'copiar-nome', rotulo: '📋 Copiar o nome', acao: () => copiarTexto(String(nome || ''), 'Nome copiado!') });
         if (idDiscord) itens.push({ id: 'copiar-id', rotulo: '🆔 Copiar o ID do Discord', acao: () => copiarTexto(idDiscord[1], 'ID copiado!') });
         const membro = (servidorAtual.membros || []).find((m) => String(m.usuario) === usuario);
+        { const mover = !ehEu && itemMoverPessoa(usuario, nome); if (mover) { itens.push({ separador: true }); itens.push(mover); } }
         // Dono do servidor: gerenciar o membro.
         if (!ehEu && servidorAtual.souDono && membro && !membro.dono) {
             itens.push({ separador: true });
