@@ -1,0 +1,53 @@
+# Compila o módulo de captura de som (nativo/captura-som) numa máquina Windows do GitHub
+# e entrega o arquivo captura_som.node para baixar (aba Actions > esta execução > Artifacts).
+# Só roda quando você manda (botão "Run workflow") ou quando algo em nativo/captura-som muda.
+name: Captura de som (compilar)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'nativo/captura-som/**'
+      - '.github/workflows/captura-som.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: nativo/captura-som
+    steps:
+      - uses: actions/checkout@v4
+
+      # O Rust já vem instalado na máquina do GitHub; só garante a versão estável mais nova.
+      - name: Rust estável
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      # --locked: usa exatamente as versões do Cargo.lock (com código de conferência de cada uma).
+      - name: Testes do módulo
+        run: cargo test --locked --release
+
+      - name: Compilar
+        run: cargo build --locked --release
+
+      - name: Preparar o arquivo
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force saida | Out-Null
+          Copy-Item target/release/loopback_capture_addon.dll saida/captura_som.node
+          Copy-Item LICENSE saida/LICENSE
+          (Get-FileHash saida/captura_som.node -Algorithm SHA256).Hash | Tee-Object saida/captura_som.node.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captura-som-windows-x64
+          path: nativo/captura-som/saida/
+          if-no-files-found: error
+          retention-days: 30

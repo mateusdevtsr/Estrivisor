@@ -17,3 +17,8 @@ livekit.yaml
 
 # Sobras de arquivos extraídos/copiados.
 mnt/
+
+# Captura de som: arquivos gerados na compilação (o .node vem do GitHub Actions).
+nativo/captura-som/target/
+nativo/captura-som/saida/
+nativo/captura-som/*.node
