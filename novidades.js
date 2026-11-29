@@ -11,7 +11,7 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
-      versao: '3.16.0', titulo: 'Transmitir som',
+      versao: '3.16.1', titulo: 'Transmitir som',
       itens: [
         { i: '🎵', t: 'Transmitir o som de um programa', d: 'Na chamada, clique no 🎵 e escolha um programa aberto (o navegador com o YouTube, o Spotify, um player...). Só o som dele vai pra chamada, em estéreo e com qualidade de música, e todo mundo ouve junto, sincronizado. Você continua falando normalmente por cima. Tem volume próprio e um volume automático que iguala músicas altas e baixas.', c: 'Na chamada: botão 🎵 embaixo, ao lado do 🖥️.' },
         { i: '📢', t: 'Volume das pessoas até 200%', d: 'Alguém fala muito baixo? Agora dá pra aumentar a voz de cada pessoa até 200% (o dobro do original), não só até 100%. Vale também pro som da transmissão e pra música. Um limitador segura os picos pra não estourar o som. Só muda pra você: os outros continuam ouvindo normal.', c: 'Clique no nome da pessoa embaixo do canal de voz e arraste o volume. Clique duplo volta pra 100%.' },
