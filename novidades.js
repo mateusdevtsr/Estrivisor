@@ -11,6 +11,17 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.16.0', titulo: 'Transmitir som',
+      itens: [
+        { i: '🎵', t: 'Transmitir o som de um programa', d: 'Na chamada, clique no 🎵 e escolha um programa aberto (o navegador com o YouTube, o Spotify, um player...). Só o som dele vai pra chamada, em estéreo e com qualidade de música, e todo mundo ouve junto, sincronizado. Você continua falando normalmente por cima. Tem volume próprio e um volume automático que iguala músicas altas e baixas.', c: 'Na chamada: botão 🎵 embaixo, ao lado do 🖥️.' },
+        { i: '📢', t: 'Volume das pessoas até 200%', d: 'Alguém fala muito baixo? Agora dá pra aumentar a voz de cada pessoa até 200% (o dobro do original), não só até 100%. Vale também pro som da transmissão e pra música. Um limitador segura os picos pra não estourar o som. Só muda pra você: os outros continuam ouvindo normal.', c: 'Clique no nome da pessoa embaixo do canal de voz e arraste o volume. Clique duplo volta pra 100%.' },
+        { i: '🎚️', t: 'Volume da música de cada pessoa', d: 'Quem está ouvindo pode aumentar, diminuir ou deixar de ouvir a música de alguém, sem mexer na voz da pessoa. Quem está transmitindo som aparece com um 🎵 ao lado do nome.', c: 'Clique no nome da pessoa embaixo do canal de voz.' },
+        { i: '🔊', t: 'Som da transmissão de tela sem eco', d: 'Ao transmitir a tela, escolha "Som só do programa da janela" pra mandar só o som do jogo ou do vídeo, sem notificações nem o resto do PC. Ou "Som do PC (sem o Estrivisor)": tudo, menos as vozes da chamada, que antes podiam voltar como eco.', c: 'Barra de transmissão, ao lado de "Iniciar transmissão".' },
+        { i: '🔒', t: 'Prévia de canal fechado só pra quem está nele', d: 'Se alguém transmite num canal de voz que precisa de aprovação pra entrar, a prévia da transmissão (no perfil e no AO VIVO) só aparece pra quem está nesse canal e pro dono do servidor. Antes, qualquer pessoa do servidor via.', c: 'Funciona sozinho.' },
+        { i: '📱', t: 'Tela cheia no celular', d: 'No app do celular, a tela cheia de uma transmissão não funcionava. Agora ela ocupa a tela toda, deita o celular sozinha, esconde as barras do Android e não deixa a tela apagar. Os botões da transmissão ficam sempre visíveis (no celular não dá pra "passar o mouse").', c: 'Toque no ⛶ no canto da transmissão. Pra sair: botão Voltar ou ⛶ de novo.' },
+      ]
+    },
+    {
       versao: '3.15.9', titulo: 'Avisos de mensagem, prévia das transmissões e mover pessoas',
       itens: [
         { i: '🔴', t: '"Ao vivo" e prévia das transmissões', d: 'Quem está transmitindo a tela ganha o selo AO VIVO embaixo do canal de voz (na esquerda) e na lista de membros. Abra o perfil de quem está transmitindo (ou clique no nome e escolha "🔴 Ver a transmissão") e a transmissão aparece grande, logo embaixo do nome: ao vivo se você está na mesma chamada, ou uma prévia que se atualiza sozinha se não está.', c: 'Passe o mouse no AO VIVO pra uma prévia rápida, ou clique no nome > 🔴 Ver a transmissão.' },

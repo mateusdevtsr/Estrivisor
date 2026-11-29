@@ -16,7 +16,9 @@ Base para o futuro "🎵 Transmitir som" e para o som da transmissão de tela se
 - `src/lib.rs`: tirada a linha `mod linux;` e colocado um aviso que impede compilar fora do Windows.
 - Não usa o pacote `bindings` nem os scripts de build do npm: o `.node` é compilado pelo
   GitHub Actions (`.github/workflows/captura-som.yml`) e carregado direto.
-- `Cargo.toml` e `Cargo.lock` ficaram iguais ao original (as dependências do Linux continuam listadas,
+- Acrescentado `processoDaJanela(hwnd)` (em `windows.rs` e `addon.rs`, com a opção `Win32_UI_WindowsAndMessaging`
+  no `Cargo.toml`): diz qual programa é dono de uma janela, pra capturar só o som da janela transmitida.
+- `Cargo.lock` ficou igual ao original (as dependências do Linux continuam listadas,
   mas não são baixadas nem compiladas no Windows). O `Cargo.lock` trava as versões com código de conferência.
 
 ## Análise de segurança (28/11/2026)
@@ -34,5 +36,5 @@ Base para o futuro "🎵 Transmitir som" e para o som da transmissão de tela se
    `captura-som-windows-x64` e coloque `captura_som.node` nesta pasta.
 2. Abra o Chrome tocando uma música e rode: `node nativo\captura-som\teste-captura.js chrome`
 
-API: `new LoopbackCapture()` → `.start(pid, (buffer) => {})` (programa + filhos), `.startSystemAudio((buffer) => {}, pidExcluido?)`,
+API: `processoDaJanela(hwnd)` → PID; `new LoopbackCapture()` → `.start(pid, (buffer) => {})` (programa + filhos), `.startSystemAudio((buffer) => {}, pidExcluido?)`,
 `.stop()`, `.lastError`. Áudio: PCM 16 bits, estéreo, 48 kHz (4 bytes por quadro).

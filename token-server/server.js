@@ -1,5 +1,6 @@
 'use strict';
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const { AccessToken, RoomServiceClient } = require('livekit-server-sdk');
@@ -49,7 +50,9 @@ let buscarNoDiscord = (...args) => fetch(...args); // trocável nos testes
 
 const { criarRepositorio, ErroRegra, limparTexto, limparAvatar, interpretarSala, salaDoCanal } = require('./servidores');
 const { criarSessoes } = require('./sessoes');
-const { contaDoCodigo, ErroDiscord } = require('./discord');
+const { contaDoCodigo, ErroDiscord, montarPerfilDiscord } = require('./discord');
+const { criarLoginCelular, paginaVoltarAoApp } = require('./celular');
+const { criarNotificacoes, criarEnviadorFcm } = require('./notificacoes');
 const { criarConversas, ErroConversa } = require('./conversas');
 const { criarAmigos, ErroAmigos } = require('./amigos');
 const { criarAcesso } = require('./acesso');
@@ -58,11 +61,40 @@ const { criarChaves, ErroChave } = require('./chaves');
 const { criarMetricas } = require('./metricas');
 const { criarDownloads } = require('./downloads');
 const { criarPainel } = require('./painel');
+const { criarPrevia } = require('./previa');
+const { criarChamadas, ErroChamada } = require('./chamadas');
+const { criarSustos, ErroSusto } = require('./sustos');
+const { criarEstatisticas } = require('./estatisticas');
+const conquistas = require('./conquistas');
+const { criarSons, ErroSons } = require('./sonsservidor');
+const { criarImagens, ErroImagens } = require('./imagensservidor');
+const { criarAdminExtra, ErroAdmin } = require('./adminextra');
 
 const ARQUIVO_DADOS = process.env.DATA_FILE || '/data/servidores.json';
 const repo = criarRepositorio({ arquivo: ARQUIVO_DADOS });
 const sessoes = criarSessoes({ arquivo: process.env.SESSOES_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'sessoes.json') });
-const conversas = criarConversas({ arquivo: process.env.CONVERSAS_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'conversas.json') });
+// Teto de espaço das imagens (GB). Ao bater nele, as originais mais antigas viram a versão compacta (veja imagensservidor.js).
+const IMAGENS_MAX_GB = Number(process.env.IMAGENS_MAX_GB) > 0 ? Number(process.env.IMAGENS_MAX_GB) : 10;
+// Notificações no celular (Firebase). A chave da conta de serviço fica em dados/firebase-conta.json
+// (ou no caminho de FIREBASE_CONTA_SERVICO). Sem ela, as notificações ficam desligadas.
+let enviadorFcm = null;
+{
+  const arqFirebase = process.env.FIREBASE_CONTA_SERVICO || path.join(path.dirname(ARQUIVO_DADOS), 'firebase-conta.json');
+  try {
+    if (fs.existsSync(arqFirebase)) {
+      enviadorFcm = criarEnviadorFcm({ credenciais: JSON.parse(fs.readFileSync(arqFirebase, 'utf8')) });
+      console.log('[notificações] Firebase configurado: o celular recebe avisos de mensagens.');
+    }
+  } catch (e) { console.warn('[aviso] não consegui usar a chave do Firebase (' + e.message + '): notificações no celular desligadas.'); }
+}
+const notificacoes = criarNotificacoes({
+  arquivo: path.join(path.dirname(ARQUIVO_DADOS), 'aparelhos.json'), enviador: () => enviadorFcm,
+  // Só avisa quem ainda tem acesso E cujo login daquele celular ainda vale (banido, sessões encerradas
+  // pelo administrador ou "Sair" sem internet: o celular para de receber o texto das mensagens).
+  podeReceber: (usuario, aparelho) => acesso.situacao(usuario).estado === 'ok' && sessoes.ativaPorResumo(aparelho.sessao),
+});
+const imagensDoChat = criarImagens({ pasta: process.env.IMAGENS_DIR || path.join(path.dirname(ARQUIVO_DADOS), 'imagens'), teto: IMAGENS_MAX_GB * 1024 * 1024 * 1024 });
+const conversas = criarConversas({ arquivo: process.env.CONVERSAS_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'conversas.json'), aoRemoverImagem: (chave, img) => imagensDoChat.remover(chave, img), aoCompactarImagem: (chave, img) => imagensDoChat.compactar(chave, img) });
 const acesso = criarAcesso({
   arquivo: process.env.ACESSO_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'acesso.json'),
   restrito: ACESSO_RESTRITO,
@@ -74,7 +106,14 @@ const moderacao = criarModeracao({
 });
 const amigos = criarAmigos({ arquivo: process.env.AMIGOS_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'amigos.json') });
 const chaves = criarChaves({ arquivo: process.env.CHAVES_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'chaves.json') });
+// Moderadores, notas, advertências, aviso geral, configurações ao vivo e interruptores (veja adminextra.js).
+const adminExtra = criarAdminExtra({ arquivo: process.env.ADMIN_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'admin.json') });
+// O que vale agora: o que o administrador ajustou pelo app; se ele não ajustou, o que está no server.env.
+const versaoMinimaAtual = () => adminExtra.config().versaoMinima || String(process.env.APP_VERSAO_MINIMA || '').trim();
+const maxPorSalaAtual = () => { const m = adminExtra.config().maxPorSala; return m === null || m === undefined ? MAX_POR_SALA : m; };
 // Estatísticas de uso pro painel (/painel) e os downloads do app no GitHub.
+const sonsDoServidor = criarSons({ pasta: process.env.SONS_DIR || path.join(path.dirname(ARQUIVO_DADOS), 'sons') });
+const estatisticas = criarEstatisticas({ arquivo: process.env.ESTATISTICAS_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'estatisticas.json') });
 const metricas = criarMetricas({ arquivo: process.env.METRICAS_FILE || path.join(path.dirname(ARQUIVO_DADOS), 'metricas.json') });
 const downloads = criarDownloads({ repo: (process.env.GITHUB_REPO || 'mateusdevtsr/Estrivisor').trim() });
 
@@ -107,7 +146,20 @@ app.use((req, res, next) => {
   next();
 });
 // Os ícones dos servidores viajam em base64 (até ~40 mil caracteres), então o limite sobe um pouco.
-app.use(express.json({ limit: '200kb' }));
+// Só o envio de imagem do chat (POST .../imagens) aceita corpo grande (6 MB de imagem em base64 ≈ 8 MB).
+const jsonPequeno = express.json({ limit: '200kb' });
+const jsonImagem = express.json({ limit: '9300kb' });
+const ROTA_IMAGEM = /^\/(servidores\/[^/]+\/canais\/[^/]+|dm\/[^/]+)\/imagens\/?$/;
+// O corpo grande só é aceito de quem tem a chave do app E uma sessão de login válida (conferida ANTES de ler o corpo).
+const podeMandarImagem = (req) => chaveValida(req) && Boolean(sessoes.validar(chaveDeSessao(req)));
+// Mensagem de susto (imagem + som, até ~7 MB em base64): só da equipe, também conferida antes de ler o corpo.
+const ROTA_SUSTO = /^\/admin\/sustos\/?$/;
+const podeMandarSusto = (req) => {
+  if (!chaveValida(req)) return false;
+  const s = sessoes.validar(chaveDeSessao(req));
+  return Boolean(s) && ehEquipe(s.usuario);
+};
+app.use((req, res, next) => (req.method === 'POST' && ((ROTA_IMAGEM.test(req.path) && podeMandarImagem(req)) || (ROTA_SUSTO.test(req.path) && podeMandarSusto(req))) ? jsonImagem : jsonPequeno)(req, res, next));
 
 function chaveValida(req) {
   return req.get('x-invite-key') === INVITE_KEY;
@@ -128,10 +180,13 @@ function versaoAntiga(enviada, minima) {
   return false;
 }
 app.use((req, res, next) => {
-  // O painel abre no navegador (não manda versão do app), então fica de fora desta checagem.
-  if (!APP_VERSAO_MINIMA || req.path === '/saude' || req.path === '/painel' || req.path.startsWith('/painel/')) return next();
-  if (versaoAntiga(req.get('x-app-versao'), APP_VERSAO_MINIMA)) {
-    return res.status(426).json({ erro: `Esta versão do Estrivisor é antiga demais. Atualize para a ${APP_VERSAO_MINIMA} ou mais nova (baixe de estrivisor.com.br).`, codigo: 'atualizar' });
+  // O painel e as páginas do login do celular abrem no navegador (não mandam versão do app),
+  // então ficam de fora desta checagem. A troca do login (/auth/celular/trocar) vem do app e é conferida.
+  const minima = versaoMinimaAtual();
+  if (!minima || req.path === '/saude' || req.path === '/painel' || req.path.startsWith('/painel/')
+    || req.path === '/auth/celular/inicio' || req.path === '/auth/celular/retorno') return next();
+  if (versaoAntiga(req.get('x-app-versao'), minima)) {
+    return res.status(426).json({ erro: `Esta versão do Estrivisor é antiga demais. Atualize para a ${minima} ou mais nova (baixe de estrivisor.com.br).`, codigo: 'atualizar' });
   }
   next();
 });
@@ -190,12 +245,24 @@ function identidadeDe(req, { semAceite = false } = {}) {
 }
 
 function responderErro(res, err) {
-  if (err instanceof ErroRegra || err instanceof ErroConversa || err instanceof ErroAmigos || err instanceof ErroModeracao || err instanceof ErroChave) {
+  if (err instanceof ErroRegra || err instanceof ErroConversa || err instanceof ErroAmigos || err instanceof ErroModeracao || err instanceof ErroChave || err instanceof ErroSons || err instanceof ErroImagens || err instanceof ErroAdmin || err instanceof ErroChamada || err instanceof ErroSusto) {
     return res.status(err.status).json({ erro: err.message, codigo: err.codigo });
   }
   console.error('Erro interno:', err);
   return res.status(500).json({ erro: 'Erro interno do servidor.' });
 }
+
+// Freio geral: no máximo 600 pedidos por minuto por pessoa (o uso normal fica em 20 a 40). E, à parte,
+// 90 downloads de imagem por minuto (cada um pode ter vários MB).
+const pedidosPorPessoa = new Map(); // "g:usuario" | "i:usuario" -> { inicio, n }
+function dentroDoRitmoGeral(chave, limite) {
+  const t = Date.now();
+  let c = pedidosPorPessoa.get(chave);
+  if (!c || t - c.inicio > 60000) { c = { inicio: t, n: 0 }; pedidosPorPessoa.set(chave, c); }
+  c.n++;
+  return c.n <= limite;
+}
+setInterval(() => { const t = Date.now(); for (const [k, c] of pedidosPorPessoa) if (t - c.inicio > 60000) pedidosPorPessoa.delete(k); }, 60000).unref();
 
 // Embrulha uma rota: exige a chave do app, descobre quem pediu e trata os erros.
 function rota(fn, { semAceite = false } = {}) {
@@ -203,6 +270,13 @@ function rota(fn, { semAceite = false } = {}) {
     if (!chaveValida(req)) return res.status(401).json({ erro: 'Chave de convite inválida.' });
     try {
       const { usuario, sessao } = identidadeDe(req, { semAceite });
+      if (!dentroDoRitmoGeral('g:' + usuario, 600) || (req.method === 'GET' && /\/imagem$/.test(req.path) && !dentroDoRitmoGeral('i:' + usuario, 90))) {
+        return res.status(429).json({ erro: 'Pedidos demais em pouco tempo. Espere um minuto.' });
+      }
+      // Modo manutenção (ligado pelo administrador no app): só o administrador usa; o resto recebe o recado.
+      if (adminExtra.config().manutencao && !acesso.ehAdmin(usuario) && !/^\/(conta\/aparelho|conta\/avisos|conta\/advertencias\/[^/]+\/lida|conta\/cargo\/[^/]+\/visto|auth\/eu|termos)$/.test(req.path)) {
+        return res.status(503).json({ erro: adminExtra.config().manutencaoTexto || 'O Estrivisor está em manutenção. Volte daqui a pouco.', codigo: 'manutencao' });
+      }
       acesso.marcarVisto(usuario);
       metricas.atividade(usuario, req.get('x-app-versao')); // conta a pessoa como ativa hoje (e a versão do app dela)
       if (sessao) amigos.registrar(usuario, sessao.perfil); // mantém nome e foto no diretório de amigos
@@ -251,6 +325,27 @@ const contaLiberada = (usuario) => contar('conta:' + usuario, LIMITE_LOGIN_CONTA
 
 const contaPublica = (usuario, tipo, perfil) => ({ usuario, tipo, nome: perfil.nome, avatar: perfil.avatar || null });
 
+// Depois que o Discord confirmou quem é: confere acesso/punição e cria a sessão. Usado pelo PC e pelo celular.
+function entrarComPerfilDiscord(perfil) {
+  const usuario = `discord:${perfil.id}`;
+  if (!contaLiberada(usuario)) return { status: 429, corpo: { erro: 'Muitos logins seguidos nessa conta. Espere um minuto.' } };
+  const sit = acesso.situacao(usuario);
+  if (sit.estado === 'banido' || sit.estado === 'suspenso') {
+    return { status: 403, corpo: { erro: mensagemDaSituacao(sit), codigo: 'punido' } };
+  }
+  if (sit.estado !== 'ok') {
+    const jaPediu = acesso.listar().pedidos.some((p) => p.usuario === usuario);
+    if (!acesso.registrarPedido(usuario, perfil)) {
+      return { status: 403, corpo: { erro: 'Seu acesso ainda não foi liberado e a fila de pedidos está cheia. Fale direto com o dono do Estrivisor.', codigo: 'sem-acesso' } };
+    }
+    if (!jaPediu) metricas.contar('pedidosAcesso');
+    return { status: 403, corpo: { erro: 'Seu acesso ainda não foi liberado. O pedido foi enviado ao dono do Estrivisor: avise ele para liberar você e depois entre de novo.', codigo: 'sem-acesso' } };
+  }
+  const { chave } = sessoes.criar({ usuario, tipo: 'discord', perfil });
+  metricas.contar('logins');
+  return { status: 200, corpo: { sessao: chave, conta: contaPublica(usuario, 'discord', perfil) } };
+}
+
 app.post('/auth/discord', async (req, res) => {
   if (!chaveValida(req)) return res.status(401).json({ erro: 'Chave de convite inválida.' });
   if (!loginLiberado(req)) return res.status(429).json({ erro: 'Muitos logins seguidos. Espere um minuto.' });
@@ -268,27 +363,70 @@ app.post('/auth/discord', async (req, res) => {
     const perfil = await contaDoCodigo({
       codigo, redirectUri, clientId: DISCORD_CLIENT_ID, clientSecret: DISCORD_CLIENT_SECRET, buscar: buscarNoDiscord,
     });
-    const usuario = `discord:${perfil.id}`;
-    if (!contaLiberada(usuario)) return res.status(429).json({ erro: 'Muitos logins seguidos nessa conta. Espere um minuto.' });
-    const sit = acesso.situacao(usuario);
-    if (sit.estado === 'banido' || sit.estado === 'suspenso') {
-      return res.status(403).json({ erro: mensagemDaSituacao(sit), codigo: 'punido' });
-    }
-    if (sit.estado !== 'ok') {
-      const jaPediu = acesso.listar().pedidos.some((p) => p.usuario === usuario);
-      if (!acesso.registrarPedido(usuario, perfil)) {
-        return res.status(403).json({ erro: 'Seu acesso ainda não foi liberado e a fila de pedidos está cheia. Fale direto com o dono do Estrivisor.', codigo: 'sem-acesso' });
-      }
-      if (!jaPediu) metricas.contar('pedidosAcesso');
-      return res.status(403).json({ erro: 'Seu acesso ainda não foi liberado. O pedido foi enviado ao dono do Estrivisor: avise ele para liberar você e depois entre de novo.', codigo: 'sem-acesso' });
-    }
-    const { chave } = sessoes.criar({ usuario, tipo: 'discord', perfil });
-    metricas.contar('logins');
-    res.json({ sessao: chave, conta: contaPublica(usuario, 'discord', perfil) });
+    const r = entrarComPerfilDiscord(perfil);
+    res.status(r.status).json(r.corpo);
   } catch (err) {
     if (err instanceof ErroDiscord) return res.status(401).json({ erro: err.message });
     responderErro(res, err);
   }
+});
+
+// ---------- Login com Discord no app de celular ----------
+// 1) O app abre /auth/celular/inicio?desafio=... no navegador.  2) Daqui vai pro Discord, que volta em
+// CELULAR_REDIRECT_URI (/auth/celular/retorno).  3) A página manda a pessoa de volta pro app com um ticket.
+// 4) O app troca ticket + verificador pela sessão (/auth/celular/trocar). Veja celular.js.
+const CELULAR_REDIRECT_URI = String(process.env.CELULAR_REDIRECT_URI || '').trim();
+if (CELULAR_REDIRECT_URI && !/^https:\/\/[A-Za-z0-9.-]+\/auth\/celular\/retorno$/.test(CELULAR_REDIRECT_URI)) {
+  console.warn('[aviso] CELULAR_REDIRECT_URI deveria ser https://api.SEU-DOMINIO/auth/celular/retorno (o login do celular pode falhar).');
+}
+const loginCelular = criarLoginCelular();
+const LINK_APP = 'estrivisor://login';
+const celularPronto = () => Boolean(DISCORD_CLIENT_ID && DISCORD_CLIENT_SECRET && CELULAR_REDIRECT_URI);
+const paginaCelular = (res, status, titulo, texto, link) => {
+  res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" })
+    .send(paginaVoltarAoApp(titulo, texto, link));
+};
+
+app.get('/auth/celular/inicio', (req, res) => {
+  if (!loginLiberado(req)) return paginaCelular(res, 429, 'Calma aí', 'Muitos logins seguidos. Espere um minuto e tente de novo.');
+  if (!celularPronto()) return paginaCelular(res, 503, 'Ainda não dá', 'O login pelo celular ainda não foi configurado no servidor. Avise o dono do Estrivisor.');
+  const estado = loginCelular.iniciar(req.query.desafio);
+  if (!estado) return paginaCelular(res, 400, 'Link inválido', 'Volte para o app e toque em "Entrar com Discord" de novo.');
+  const parametros = new URLSearchParams({
+    client_id: DISCORD_CLIENT_ID, response_type: 'code', redirect_uri: CELULAR_REDIRECT_URI, scope: 'identify', state: estado, prompt: 'none',
+  });
+  res.set('Cache-Control', 'no-store').redirect(302, `https://discord.com/oauth2/authorize?${parametros}`);
+});
+
+app.get('/auth/celular/retorno', async (req, res) => {
+  const { code, state, error } = req.query;
+  const desafio = loginCelular.usarEstado(state);
+  if (!desafio) return paginaCelular(res, 400, 'Login expirado', 'O login demorou demais. Volte para o app e tente de novo.', LINK_APP + '?erro=expirado');
+  const voltar = (titulo, texto, resultado) => {
+    const ticket = loginCelular.criarTicket(desafio, resultado);
+    paginaCelular(res, 200, titulo, texto, `${LINK_APP}?ticket=${ticket}`);
+  };
+  if (error) return voltar('Login cancelado', 'Tudo bem. Volte para o app se quiser tentar de novo.', { erro: 'Login cancelado.', cancelado: true });
+  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{10,200}$/.test(code)) return voltar('Algo deu errado', 'O Discord não mandou o código de login.', { erro: 'O Discord não mandou o código de login. Tente de novo.' });
+  try {
+    const perfil = await contaDoCodigo({ codigo: code, redirectUri: CELULAR_REDIRECT_URI, clientId: DISCORD_CLIENT_ID, clientSecret: DISCORD_CLIENT_SECRET, buscar: buscarNoDiscord });
+    voltar('Pronto!', 'Toque no botão para voltar ao Estrivisor.', { perfil });
+  } catch (err) {
+    if (!(err instanceof ErroDiscord)) console.error('[celular] erro no retorno do login:', err);
+    voltar('Não deu certo', 'Volte para o app para ver o motivo.', { erro: err instanceof ErroDiscord ? err.message : 'O Discord não confirmou o login. Tente de novo.' });
+  }
+});
+
+app.post('/auth/celular/trocar', (req, res) => {
+  if (!chaveValida(req)) return res.status(401).json({ erro: 'Chave de convite inválida.' });
+  if (!loginLiberado(req)) return res.status(429).json({ erro: 'Muitos logins seguidos. Espere um minuto.' });
+  const { ticket, verificador } = req.body || {};
+  const resultado = loginCelular.trocar(ticket, verificador);
+  if (!resultado) return res.status(400).json({ erro: 'Esse login expirou ou não é deste celular. Tente entrar de novo.' });
+  if (resultado.erro) return res.status(resultado.cancelado ? 400 : 401).json({ erro: resultado.erro, cancelado: Boolean(resultado.cancelado) });
+  const r = entrarComPerfilDiscord(resultado.perfil);
+  res.status(r.status).json(r.corpo);
 });
 
 // "Entrar sem Discord": o servidor cria um código aleatório pra pessoa (ninguém escolhe o próprio).
@@ -321,16 +459,17 @@ app.post('/auth/sair', (req, res) => {
 // ============================================================
 // O token só serve pra ENTRAR na sala: quem já está dentro continua conectado (o LiveKit
 // renova sozinho). Prazo curto = quem foi expulso não consegue reaproveitar um token velho.
-const VALIDADE_TOKEN_LIVEKIT = '15m';
+const VALIDADE_TOKEN_LIVEKIT = '2m';
 
-async function criarToken(usuario, sala, nome, avatar) {
+async function criarToken(usuario, sala, nome, avatar, conta) {
   restricoesDeVoz.delete(`${sala}|${usuario}`); // entrou de novo: volta ao normal
   const at = new AccessToken(API_KEY, API_SECRET, {
     identity: usuario,
     name: nome || usuario,
     ttl: VALIDADE_TOKEN_LIVEKIT,
     // O avatar viaja como "metadata" do participante: todo mundo na sala recebe.
-    metadata: avatar ? JSON.stringify({ avatar }) : undefined,
+    // "conta" é o nome verdadeiro da conta: o app mostra ao lado do apelido quando são diferentes.
+    metadata: (avatar || conta) ? JSON.stringify({ avatar: avatar || undefined, conta: conta || undefined }) : undefined,
   });
   at.addGrant({ roomJoin: true, room: sala, canPublish: true, canSubscribe: true });
   return at.toJwt();
@@ -351,9 +490,9 @@ async function exigirVagaNaSala(sala, usuario) {
   } catch (e) {
     return; // sala vazia ou LiveKit fora do ar: não barra
   }
-  if (salaLotada(participantes, usuario, MAX_POR_SALA)) {
+  if (salaLotada(participantes, usuario, maxPorSalaAtual())) {
     metricas.contar('salasCheias');
-    throw new ErroRegra(409, `Este canal está cheio (máximo de ${MAX_POR_SALA} pessoas). Tente de novo quando alguém sair.`);
+    throw new ErroRegra(409, `Este canal está cheio (máximo de ${maxPorSalaAtual()} pessoas). Tente de novo quando alguém sair.`);
   }
 }
 
@@ -382,6 +521,24 @@ setInterval(() => {
   }
 }, 15000).unref();
 
+// ---- Mover pessoas entre canais de voz (dono do servidor, administradores e moderadores) ----
+// O servidor guarda o pedido; o app da pessoa vê na consulta rápida (/chamadas) e troca de canal sozinho.
+const movimentos = new Map(); // usuario -> { servidorId, canalId, por, ts }
+const passesMovimento = new Map(); // `${usuario}|${sala}` -> validade (entra sem pedir aprovação)
+const VALIDADE_MOVIMENTO_MS = 30 * 1000;
+function usarPasseDeMovimento(usuario, sala) {
+  const k = `${usuario}|${sala}`;
+  const v = passesMovimento.get(k);
+  if (!v) return false;
+  passesMovimento.delete(k);
+  return v > Date.now();
+}
+setInterval(() => {
+  const t = Date.now();
+  for (const [u, m] of movimentos) if (t - m.ts > VALIDADE_MOVIMENTO_MS) movimentos.delete(u);
+  for (const [k, v] of passesMovimento) if (v < t) passesMovimento.delete(k);
+}, 15000).unref();
+
 app.post('/token', rota(async (req, res, usuario, sessao) => {
   const { sala, nome, avatar } = req.body || {};
   // Só salas de servidor ("sXXXXXXXXXX__canal"). As salas avulsas da versão antiga foram desligadas.
@@ -393,10 +550,11 @@ app.post('/token', rota(async (req, res, usuario, sessao) => {
   const avatarSeguro = sessao ? (sessao.perfil.avatar || '') : limparAvatar(avatar);
 
   // A aprovação só vale se o canal pedir E o dono estiver lá dentro (senão ninguém esperaria à toa).
-  const precisaAprovacao = canal.tipo === 'voz' && canal.aprovacao && servidor.dono !== usuario && await donoEstaNaSala(sala, servidor.dono);
+  const movido = usarPasseDeMovimento(usuario, sala); // a equipe/o dono moveu a pessoa pra cá: não precisa pedir pra entrar
+  const precisaAprovacao = !movido && canal.tipo === 'voz' && canal.aprovacao && servidor.dono !== usuario && await donoEstaNaSala(sala, servidor.dono);
   if (!precisaAprovacao) {
     await exigirVagaNaSala(sala, usuario);
-    const token = await criarToken(usuario, sala, nomeExibicao, avatarSeguro);
+    const token = await criarToken(usuario, sala, nomeExibicao, avatarSeguro, sessao && sessao.perfil.nome);
     metricas.contar('entradasVoz');
     // A url vai junto: o app usa o LiveKit que o servidor indicar (assim dá pra trocar de VPS
     // pro notebook só mexendo no server.env, sem lançar versão nova do app).
@@ -406,7 +564,7 @@ app.post('/token', rota(async (req, res, usuario, sessao) => {
   if (!pendentesPorSala.has(sala)) pendentesPorSala.set(sala, new Map());
   const solicitacaoId = crypto.randomBytes(16).toString('hex');
   pendentesPorSala.get(sala).set(solicitacaoId, {
-    usuario, nome: nomeExibicao, avatar: avatarSeguro, status: 'pendente', token: null, criadoEm: Date.now(),
+    usuario, nome: nomeExibicao, avatar: avatarSeguro, conta: (sessao && sessao.perfil.nome) || '', status: 'pendente', token: null, criadoEm: Date.now(),
   });
   res.json({ aguardando: true, solicitacaoId });
 }));
@@ -448,7 +606,7 @@ app.post('/rooms/:sala/decidir', rota(async (req, res, usuario) => {
   if (decisao === 'aprovado') {
     await exigirVagaNaSala(sala, pedido.usuario); // se encheu enquanto esperava, o dono recebe o aviso e o pedido continua pendente
     try {
-      pedido.token = await criarToken(pedido.usuario, sala, pedido.nome, pedido.avatar);
+      pedido.token = await criarToken(pedido.usuario, sala, pedido.nome, pedido.avatar, pedido.conta);
       pedido.status = 'aprovado';
       metricas.contar('entradasVoz');
     } catch (err) {
@@ -528,6 +686,17 @@ app.post('/rooms/:sala/parar-transmissao', rota((req, res, usuario) =>
 app.post('/rooms/:sala/mutar-microfone', rota((req, res, usuario) =>
   mutarFaixasDe(req, res, usuario, [FAIXA.MICROFONE], 'Falha ao mutar o microfone.')));
 
+// Tirar alguém da chamada (só o dono do servidor). A pessoa pode entrar de novo; pra impedir, expulse do servidor.
+app.post('/rooms/:sala/tirar-da-chamada', rota(async (req, res, usuario) => {
+  const sala = String(req.params.sala || '');
+  if (!interpretarSala(sala) || repo.donoDaSala(sala) !== usuario) throw new ErroRegra(403, 'Só o dono do servidor pode fazer isso.');
+  const alvo = idPessoa((req.body || {}).identidadeAlvo);
+  if (alvo === usuario) throw new ErroRegra(400, 'Para sair, use o botão de sair da chamada.');
+  try { await comPrazo(roomService.removeParticipant(sala, alvo)); }
+  catch (e) { return res.json({ ok: true, jaTinhaSaido: true }); }
+  res.json({ ok: true });
+}));
+
 // ============================================================
 // Meus dados (LGPD): exportar e apagar a própria conta
 // ============================================================
@@ -558,6 +727,8 @@ app.get('/conta/dados', rota((req, res, usuario, sessao) => {
     qualidadeDaTransmissao: (() => { const n = chaves.nivelDe(usuario, acesso.ehAdmin(usuario)); return { nivel: n.nome, ate: n.ate }; })(),
     acesso: acesso.dadosDe(usuario),
     estatisticasDeUso: metricas.dadosDe(usuario),
+    estatisticasDoPerfil: estatisticas.exportarDe(usuario),
+    sonsQueEnvieiAoServidor: sonsDoServidor.exportarDe(usuario),
     denunciasQueEnviei: moderacao.denunciasDe(usuario),
     avisos: [
       'Mensagens de outras pessoas não estão neste arquivo, só as que você escreveu.',
@@ -569,6 +740,22 @@ app.get('/conta/dados', rota((req, res, usuario, sessao) => {
 
 // Apaga a conta de verdade: sai dos servidores, apaga as mensagens, amizades, acesso e sessões.
 // Quem é dono de servidor precisa antes transferir ou apagar (senão sobraria um servidor sem dono).
+// ---- Celular: registrar o aparelho para notificações (e o que a pessoa quer receber) ----
+app.post('/conta/aparelho', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const { token, dm, mencoes, canais } = req.body || {};
+  if (!notificacoes.registrar(usuario, { token, dm: dm !== false, mencoes: mencoes !== false, canais: canais === true, sessao: sessao.hash })) {
+    throw new ErroRegra(400, 'Aparelho inválido.');
+  }
+  res.json({ ok: true, ativo: notificacoes.ativo() });
+}));
+app.delete('/conta/aparelho', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const { token } = req.body || {};
+  if (typeof token === 'string') notificacoes.remover(usuario, token);
+  res.json({ ok: true });
+}, { semAceite: true }));
+
 app.delete('/conta/dados', rota(async (req, res, usuario, sessao) => {
   exigirSessao(sessao);
   if ((req.body || {}).confirmacao !== 'APAGAR') throw new ErroRegra(400, 'Confirme digitando APAGAR.');
@@ -583,11 +770,17 @@ app.delete('/conta/dados', rota(async (req, res, usuario, sessao) => {
     } catch (e) { /* já tinha saído */ }
   }
   tirarPresencaDeTodos(usuario);
+  await desconectar(chamadas.encerrarDe(usuario), usuario);
+  sustos.apagarDe(usuario);
   const mensagens = conversas.apagarDe(usuario);
   amigos.apagarDe(usuario);
   metricas.apagarDe(usuario);
+  estatisticas.apagarDe(usuario);
+  sonsDoServidor.apagarDe(usuario);
   chaves.apagarDe(usuario);
+  adminExtra.apagarDe(usuario);
   acesso.apagarDe(usuario);
+  notificacoes.apagarDe(usuario);
   moderacao.registrar({ por: usuario, acao: 'apagou-a-propria-conta', detalhe: `${mensagens} mensagens apagadas` });
   sessoes.revogarDe(usuario); // por último: a resposta ainda sai, a sessão já era
   res.json({ ok: true, mensagensApagadas: mensagens });
@@ -606,7 +799,19 @@ async function desconectar(salas, usuario) {
   }
 }
 
-app.get('/servidores', rota((req, res, usuario) => res.json({ servidores: repo.listarMeus(usuario) })));
+// Junta, em cada membro, o nome verdadeiro da conta ("conta"), pra o app mostrar ao lado do apelido quando forem diferentes.
+function comContas(servidor) {
+  if (!servidor || !Array.isArray(servidor.membros)) return servidor;
+  return { ...servidor, membros: servidor.membros.map((m) => {
+    const dir = amigos.existe(m.usuario) ? amigos.pessoa(m.usuario) : null;
+    const c = dir ? dir.nome : '';
+    const extra = {};
+    if (c && c !== m.nome) extra.conta = c;
+    if (dir && dir.avatar) extra.avatar = dir.avatar; // foto também pra quem está offline
+    return Object.keys(extra).length ? { ...m, ...extra } : m;
+  }) };
+}
+app.get('/servidores', rota((req, res, usuario) => res.json({ servidores: repo.listarMeus(usuario).map(comContas) })));
 
 app.post('/servidores', rota((req, res, usuario) => {
   const { nome, icone, cor, nomeUsuario } = req.body || {};
@@ -615,7 +820,7 @@ app.post('/servidores', rota((req, res, usuario) => {
   res.status(201).json({ servidor });
 }));
 
-app.get('/servidores/:id', rota((req, res, usuario) => res.json({ servidor: repo.obter(req.params.id, usuario) })));
+app.get('/servidores/:id', rota((req, res, usuario) => res.json({ servidor: comContas(repo.obter(req.params.id, usuario)) })));
 
 app.patch('/servidores/:id', rota((req, res, usuario) => {
   const { nome, icone, cor } = req.body || {};
@@ -626,6 +831,7 @@ app.delete('/servidores/:id', rota(async (req, res, usuario) => {
   const { salas } = repo.apagarServidor(req.params.id, usuario);
   presenca.delete(req.params.id);
   conversas.apagarPrefixo(`c:${req.params.id}:`);
+  sonsDoServidor.apagarServidor(req.params.id);
   await desconectar(salas, null);
   res.json({ ok: true });
 }));
@@ -643,6 +849,12 @@ app.post('/servidores/:id/expulsar', rota(async (req, res, usuario) => {
   tirarPresenca(req.params.id, alvo);
   await desconectar(salas, alvo);
   res.json({ ok: true });
+}));
+
+// Expulsos que não podem voltar (só o dono vê e libera).
+app.get('/servidores/:id/banidos', rota((req, res, usuario) => res.json({ banidos: repo.listarBanidos(req.params.id, usuario) })));
+app.delete('/servidores/:id/banidos/:alvo', rota((req, res, usuario) => {
+  res.json(repo.desbanir(req.params.id, usuario, idPessoa(req.params.alvo)));
 }));
 
 app.post('/servidores/:id/transferir', rota((req, res, usuario) => {
@@ -755,23 +967,36 @@ function listarOnline(servidorId) {
   const online = [];
   for (const [usuario, p] of mapa) {
     if (p.ultimo < limite) { mapa.delete(usuario); continue; }
-    online.push({ usuario, nome: p.nome, avatar: p.avatar, canalVoz: p.canalVoz });
+    online.push({ usuario, nome: p.nome, conta: p.conta && p.conta !== p.nome ? p.conta : undefined, avatar: p.avatar, canalVoz: p.canalVoz, status: p.status || '', transmitindo: p.transmitindo === true || undefined });
   }
   return online;
 }
 
 app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
   const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
-  const { nome, avatar, canalVoz } = req.body || {};
+  const { nome, avatar, canalVoz, status } = req.body || {};
   const canalOk = typeof canalVoz === 'string' && servidor.canais.some((c) => c.id === canalVoz && c.tipo === 'voz') ? canalVoz : null;
   if (!presenca.has(servidor.id)) presenca.set(servidor.id, new Map());
   presenca.get(servidor.id).set(usuario, {
     nome: limparTexto(nome, 40) || (sessao && sessao.perfil.nome) || usuario,
     avatar: sessao ? (sessao.perfil.avatar || '') : limparAvatar(avatar),
+    conta: (sessao && sessao.perfil.nome) || '',
     canalVoz: canalOk,
+    status: limparTexto(status, 60),
+    transmitindo: Boolean(canalOk) && (req.body || {}).transmitindo === true, // "AO VIVO" na lista de canais
     ultimo: Date.now(),
   });
   visto.set(usuario, Date.now());
+  // Estatísticas do perfil: o servidor mede o tempo sozinho a cada aviso (veja estatisticas.js).
+  {
+    const corpo = req.body || {};
+    const parceiros = [];
+    if (canalOk) for (const [u, p] of presenca.get(servidor.id)) if (u !== usuario && p.canalVoz === canalOk && p.ultimo > Date.now() - TTL_PRESENCA_MS) parceiros.push(u);
+    estatisticas.aviso(usuario, servidor.id, {
+      voz: !!canalOk, tela: corpo.transmitindo === true, jogo: typeof corpo.jogo === 'string' ? corpo.jogo : '', parceiros,
+      privado: typeof corpo.perfilPrivado === 'boolean' ? corpo.perfilPrivado : undefined,
+    });
+  }
   // Último número de mensagem de cada canal de texto: o app compara com o que já leu (não lidas).
   const ultimas = {};
   servidor.canais.filter((c) => c.tipo === 'texto').forEach((c) => { ultimas[c.id] = conversas.ultimaSeq(chaveCanal(servidor.id, c.id)); });
@@ -805,7 +1030,7 @@ setInterval(() => { const t = Date.now(); for (const [u, l] of envios) if (!l.so
 
 const inteiro = (v) => (v !== undefined && v !== '' && Number.isInteger(Number(v)) ? Number(v) : undefined);
 function mensagemPublica(m) {
-  return { seq: m.seq, usuario: m.usuario, nome: m.nome, avatar: m.avatar, texto: m.texto, ts: m.ts, editadoEm: m.editadoEm };
+  return { seq: m.seq, usuario: m.usuario, nome: m.nome, avatar: m.avatar, texto: m.texto, ts: m.ts, editadoEm: m.editadoEm, reacoes: m.reacoes, imagem: m.imagem ? { tipo: m.imagem.tipo, bytes: m.imagem.bytes, w: m.imagem.w, h: m.imagem.h } : undefined, imagemRemovida: m.imagemRemovida || undefined };
 }
 function exigirCanalTexto(servidorId, canalId, usuario) {
   const servidor = repo.obter(servidorId, usuario); // 403 se não for membro
@@ -841,6 +1066,24 @@ app.get('/servidores/:id/canais/:canalId/mensagens', rota((req, res, usuario) =>
   res.json(listarMensagens(chaveCanal(req.params.id, req.params.canalId), req));
 }));
 
+// ---- Avisos no celular quando chega mensagem (veja notificacoes.js). Nunca atrasa nem derruba o envio. ----
+function avisarCanal(servidorId, canalId, autor, msg) {
+  if (!notificacoes.ativo() || !msg) return;
+  try {
+    const sv = repo.obter(servidorId, autor);
+    const canal = (sv.canais || []).find((c) => c.id === canalId);
+    notificacoes.avisar({
+      tipo: 'canal', servidorId, servidorNome: sv.nome, canalId, canalNome: canal ? canal.nome : canalId,
+      autor, autorNome: msg.nome, texto: msg.texto, temImagem: Boolean(msg.imagem), membros: sv.membros || []
+    }).catch((e) => console.error('[notificações]', e.message));
+  } catch (e) { /* servidor sumiu no meio: sem aviso */ }
+}
+function avisarDm(autor, para, msg) {
+  if (!notificacoes.ativo() || !msg) return;
+  notificacoes.avisar({ tipo: 'dm', para, autor, autorNome: msg.nome, texto: msg.texto, temImagem: Boolean(msg.imagem) })
+    .catch((e) => console.error('[notificações]', e.message));
+}
+
 app.post('/servidores/:id/canais/:canalId/mensagens', rota((req, res, usuario, sessao) => {
   exigirCanalTexto(req.params.id, req.params.canalId, usuario);
   exigirRitmo(usuario);
@@ -848,7 +1091,47 @@ app.post('/servidores/:id/canais/:canalId/mensagens', rota((req, res, usuario, s
     usuario, nome: nomeDoAutor(req, sessao, usuario), avatar: sessao ? (sessao.perfil.avatar || '') : '', texto: (req.body || {}).texto,
   });
   metricas.contar('msgCanal');
+  estatisticas.contarMensagem(usuario);
   res.status(201).json({ mensagem: mensagemPublica(msg) });
+  avisarCanal(req.params.id, req.params.canalId, usuario, msg);
+}));
+
+// ---- Imagens, GIFs e prints no chat (veja imagensservidor.js) ----
+const enviosDeImagem = new Map(); // usuario -> [horários]
+const medida = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 20000 ? n : undefined; };
+function enviarComImagem(chave, usuario, sessao, req) {
+  if (!adminExtra.recursoLigado('imagens')) throw new ErroRegra(503, 'O envio de imagens está desligado no momento pelo administrador.');
+  const t = Date.now();
+  const recentes = (enviosDeImagem.get(usuario) || []).filter((x) => t - x < 60000);
+  if (recentes.length >= 8) throw new ErroRegra(429, 'Calma! Muitas imagens enviadas de uma vez.');
+  exigirRitmo(usuario);
+  const corpo = req.body || {};
+  const img = imagensDoChat.guardar(chave, corpo.dados, corpo.compacta);
+  recentes.push(t); enviosDeImagem.set(usuario, recentes);
+  let msg;
+  try {
+    msg = conversas.enviar(chave, { usuario, nome: nomeDoAutor(req, sessao, usuario), avatar: sessao ? (sessao.perfil.avatar || '') : '', texto: corpo.texto, imagem: { ...img, w: medida(corpo.largura), h: medida(corpo.altura) } });
+  } catch (e) { imagensDoChat.remover(chave, img); throw e; }
+  metricas.contar('imagensChat');
+  estatisticas.contarMensagem(usuario);
+  return { publica: mensagemPublica(msg), msg };
+}
+function entregarImagem(chave, seq, res) {
+  const m = conversas.mensagem(chave, seq);
+  if (!m || !m.imagem) throw new ErroRegra(404, 'Imagem não encontrada.');
+  res.json(imagensDoChat.obter(chave, m.imagem));
+}
+setInterval(() => { const t = Date.now(); for (const [u, l] of enviosDeImagem) if (!l.some((x) => t - x < 60000)) enviosDeImagem.delete(u); }, 60000).unref();
+
+app.post('/servidores/:id/canais/:canalId/imagens', rota((req, res, usuario, sessao) => {
+  exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  const r = enviarComImagem(chaveCanal(req.params.id, req.params.canalId), usuario, sessao, req);
+  res.status(201).json({ mensagem: r.publica });
+  avisarCanal(req.params.id, req.params.canalId, usuario, r.msg);
+}));
+app.get('/servidores/:id/canais/:canalId/mensagens/:seq/imagem', rota((req, res, usuario) => {
+  exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  entregarImagem(chaveCanal(req.params.id, req.params.canalId), inteiro(req.params.seq), res);
 }));
 
 app.patch('/servidores/:id/canais/:canalId/mensagens/:seq', rota((req, res, usuario) => {
@@ -858,12 +1141,124 @@ app.patch('/servidores/:id/canais/:canalId/mensagens/:seq', rota((req, res, usua
   res.json({ mensagem: mensagemPublica(msg) });
 }));
 
+app.post('/servidores/:id/canais/:canalId/mensagens/:seq/reacao', rota((req, res, usuario) => {
+  exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  exigirRitmo(usuario);
+  const msg = conversas.reagir(chaveCanal(req.params.id, req.params.canalId), inteiro(req.params.seq), usuario, (req.body || {}).emoji);
+  metricas.contar('reacoes');
+  if ((msg.reacoes && msg.reacoes[(req.body || {}).emoji] || []).includes(usuario)) estatisticas.contarReacao(usuario);
+  res.json({ mensagem: mensagemPublica(msg) });
+}));
+
 app.delete('/servidores/:id/canais/:canalId/mensagens/:seq', rota((req, res, usuario) => {
   const servidor = exigirCanalTexto(req.params.id, req.params.canalId, usuario);
   const r = conversas.apagar(chaveCanal(req.params.id, req.params.canalId), inteiro(req.params.seq), usuario, servidor.souDono);
   metricas.contar('msgApagadas');
   res.json(r);
 }));
+
+// ---- Sons do servidor (soundboard compartilhado; veja sonsservidor.js) ----
+const enviosDeSom = new Map(); // usuario -> [horários]
+app.get('/servidores/:id/sons', rota((req, res, usuario) => {
+  repo.obter(req.params.id, usuario); // 403 se não for membro
+  res.json({ sons: sonsDoServidor.listar(req.params.id) });
+}));
+app.post('/servidores/:id/sons', rota((req, res, usuario, sessao) => {
+  repo.obter(req.params.id, usuario);
+  if (!adminExtra.recursoLigado('sons')) throw new ErroRegra(503, 'O envio de sons está desligado no momento pelo administrador.');
+  const t = Date.now();
+  const recentes = (enviosDeSom.get(usuario) || []).filter((x) => t - x < 60000);
+  if (recentes.length >= 5) throw new ErroRegra(429, 'Calma! Muitos sons enviados de uma vez.');
+  recentes.push(t); enviosDeSom.set(usuario, recentes);
+  const corpo = req.body || {};
+  const som = sonsDoServidor.adicionar(req.params.id, { usuario, usuarioNome: nomeDoAutor(req, sessao, usuario), nome: corpo.nome, dados: corpo.dados, segundos: corpo.segundos });
+  res.status(201).json({ som });
+}));
+app.get('/servidores/:id/sons/:som', rota((req, res, usuario) => {
+  repo.obter(req.params.id, usuario);
+  res.json(sonsDoServidor.obter(req.params.id, req.params.som));
+}));
+app.delete('/servidores/:id/sons/:som', rota((req, res, usuario) => {
+  const servidor = repo.obter(req.params.id, usuario);
+  res.json(sonsDoServidor.apagar(req.params.id, req.params.som, usuario, servidor.souDono));
+}));
+setInterval(() => { const t = Date.now(); for (const [u, l] of enviosDeSom) if (!l.some((x) => t - x < 60000)) enviosDeSom.delete(u); }, 60000).unref();
+
+// ---- Perfil, conquistas e resumo ----
+function compartilhamServidor(a, b) {
+  return repo.servidoresDe(a).some((x) => x.membros.some((m) => m.usuario === b));
+}
+function nomeEAvatar(id) {
+  for (const x of repo.servidoresDe(id)) { const m = x.membros.find((q) => q.usuario === id); if (m) return { nome: m.nome, avatar: '' }; }
+  const p = amigos.pessoa(id); return { nome: p.nome, avatar: p.avatar || '' };
+}
+app.get('/perfil/:id', rota((req, res, usuario) => {
+  const id = idPessoa(req.params.id);
+  const meu = id === usuario;
+  if (!meu) {
+    if (!compartilhamServidor(usuario, id) && !amigos.saoAmigos(usuario, id)) throw new ErroRegra(404, 'Pessoa não encontrada.');
+    if (estatisticas.ehPrivado(id)) throw new ErroRegra(403, 'Esta pessoa deixou o perfil privado.');
+  }
+  const resumo = estatisticas.resumoCompleto(id);
+  const quem = nomeEAvatar(id);
+  const parceiros = resumo.topParceiros.map((p) => ({ nome: nomeEAvatar(p.usuario).nome, s: p.s }));
+  res.json({
+    perfil: { usuario: id, nome: quem.nome, avatar: quem.avatar, desde: resumo.desde, meu, privado: meu ? resumo.privado : false },
+    numeros: { voz: resumo.voz, tela: resumo.tela, msgs: resumo.msgs, reacoes: resumo.reacoes, maiorSessao: resumo.maiorSessao, diasAtivos: resumo.diasAtivos, sequenciaAtual: resumo.sequenciaAtual, maiorSequencia: resumo.maiorSequencia },
+    topJogos: resumo.topJogos, topParceiros: parceiros,
+    conquistas: conquistas.avaliar(resumo),
+  });
+}));
+
+app.get('/perfil/:id/resumo', rota((req, res, usuario) => {
+  if (idPessoa(req.params.id) !== usuario) throw new ErroRegra(403, 'O resumo é só seu.');
+  const r = estatisticas.resumoPeriodo(usuario, String(req.query.periodo || ''));
+  if (!r) throw new ErroRegra(400, 'Período inválido.');
+  const total = estatisticas.resumoCompleto(usuario);
+  r.topParceiros = total.topParceiros.map((p) => ({ nome: nomeEAvatar(p.usuario).nome, s: p.s }));
+  res.json({ resumo: r });
+}));
+
+// Medalhas ganhas por cada membro (a lista da direita mostra embaixo do nome). Perfil privado não aparece.
+const cacheConquistas = new Map(); // servidorId -> { ate, pessoas }
+app.get('/servidores/:id/conquistas', rota((req, res, usuario) => {
+  const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
+  const c = cacheConquistas.get(servidor.id);
+  if (c && c.ate > Date.now()) return res.json({ pessoas: c.pessoas, cargos: c.cargos });
+  const pessoas = {};
+  // Cargos do Estrivisor (aparecem junto das medalhas, mesmo com perfil privado): fundador = administrador, e moderador.
+  // O dono do servidor o app já sabe pela lista de membros.
+  const cargos = {};
+  for (const m of servidor.membros) {
+    if (acesso.ehAdmin(m.usuario)) cargos[m.usuario] = ['fundador'];
+    else if (ehEquipe(m.usuario)) cargos[m.usuario] = ['moderador'];
+  }
+  for (const m of servidor.membros) {
+    if (estatisticas.ehPrivado(m.usuario)) continue;
+    const ganhas = conquistas.avaliar(estatisticas.resumoCompleto(m.usuario)).filter((x) => x.ganha).map((x) => ({ icone: x.icone, titulo: x.titulo }));
+    if (ganhas.length) pessoas[m.usuario] = ganhas;
+  }
+  cacheConquistas.set(servidor.id, { ate: Date.now() + 60000, pessoas, cargos });
+  if (cacheConquistas.size > 200) cacheConquistas.delete(cacheConquistas.keys().next().value);
+  res.json({ pessoas, cargos });
+}));
+
+// ---- Prévia de links (o servidor abre a página; veja previa.js) ----
+const previaLinks = criarPrevia();
+const pedidosPrevia = new Map(); // usuario -> [horários]
+app.post('/previa', rota(async (req, res, usuario) => {
+  if (!adminExtra.recursoLigado('previas')) return res.json({ previa: null }); // desligada pelo administrador
+  const t = Date.now();
+  const recentes = (pedidosPrevia.get(usuario) || []).filter((x) => t - x < 60000);
+  if (recentes.length >= 20) throw new ErroRegra(429, 'Muitas prévias de uma vez.');
+  recentes.push(t); pedidosPrevia.set(usuario, recentes);
+  const url = (req.body || {}).url;
+  if (typeof url !== 'string' || url.length > 600) throw new ErroRegra(400, 'Link inválido.');
+  const previa = await previaLinks.obter(url);
+  if (previa) metricas.contar('previasLink');
+  res.json({ previa: previa || null });
+}));
+setInterval(() => { const t = Date.now(); for (const [u, l] of pedidosPrevia) if (!l.some((x) => t - x < 60000)) pedidosPrevia.delete(u); }, 60000).unref();
 
 // ---- Amigos ----
 app.get('/amigos', rota((req, res, usuario, sessao) => {
@@ -915,10 +1310,205 @@ app.post('/amigos/recusar', rota((req, res, usuario, sessao) => {
   res.json({ ok: true });
 }));
 
-app.delete('/amigos/:outro', rota((req, res, usuario, sessao) => {
+app.delete('/amigos/:outro', rota(async (req, res, usuario, sessao) => {
   exigirSessao(sessao);
-  amigos.remover(usuario, idPessoa(req.params.outro));
+  const outro = idPessoa(req.params.outro);
+  amigos.remover(usuario, outro);
+  // Deixaram de ser amigos: a ligação entre as duas (tocando ou em andamento) acaba na hora.
+  const salas = chamadas.encerrarDe(usuario, outro);
   res.json({ ok: true });
+  for (const sala of salas) for (const u of [usuario, outro]) roomService.removeParticipant(sala, u).catch(() => {});
+}));
+
+// ---- Ligações entre amigos ("📞 Ligar") ----
+// A outra pessoa fica sabendo pelo app (que pergunta a cada poucos segundos) e, no celular, por notificação.
+// Se ninguém atender, fica "📞 Chamada perdida" na conversa das duas.
+const chamadas = criarChamadas({
+  aoTerminarSemAtender: (c) => {
+    try {
+      if (!amigos.saoAmigos(c.de, c.para)) return;
+      const p = amigos.pessoa(c.de) || {};
+      conversas.enviar(chaveDm(c.de, c.para), { usuario: c.de, nome: c.deNome || p.nome || c.de, avatar: p.avatar || '', texto: '📞 Chamada perdida' });
+    } catch (e) { console.error('[chamadas]', e.message); }
+  },
+});
+const ultimaLigacao = new Map(); // usuario -> horário (freio: uma ligação nova a cada 3 s)
+setInterval(() => {
+  chamadas.varrer();
+  const t = Date.now();
+  for (const [u, h] of ultimaLigacao) if (t - h > 60000) ultimaLigacao.delete(u); // o freio só precisa dos últimos segundos
+}, 5000).unref();
+
+app.post('/chamadas', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const para = idPessoa((req.body || {}).amigo);
+  exigirAmigo(usuario, para);
+  const t = Date.now();
+  if (t - (ultimaLigacao.get(usuario) || 0) < 3000) throw new ErroRegra(429, 'Espere um pouco antes de ligar de novo.');
+  ultimaLigacao.set(usuario, t);
+  const alvo = amigos.pessoa(para) || {};
+  const c = chamadas.ligar(usuario, para, { deNome: sessao.perfil.nome || usuario, paraNome: alvo.nome || '' });
+  res.status(201).json({ chamada: c });
+  if (notificacoes.ativo()) {
+    notificacoes.avisar({ tipo: 'chamada', para, autor: usuario, autorNome: c.deNome })
+      .catch((e) => console.error('[notificações]', e.message));
+  }
+}));
+
+app.get('/chamadas', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const s = chamadas.situacaoDe(usuario);
+  // Foto de quem está ligando (vem da conta, nunca do que o app mandou).
+  const recebendo = s.recebendo.map((c) => ({ ...c, deAvatar: (amigos.pessoa(c.de) || {}).avatar || '' }));
+  // Esta consulta rápida também avisa se tem uma mensagem de susto esperando (só o id).
+  // ...e se alguém da equipe (ou o dono do servidor) mandou a pessoa pra outro canal de voz.
+  let mover = null;
+  const m = movimentos.get(usuario);
+  if (m) { movimentos.delete(usuario); if (Date.now() - m.ts <= VALIDADE_MOVIMENTO_MS) mover = { servidorId: m.servidorId, canalId: m.canalId, por: m.por }; }
+  res.json({ recebendo, minhas: s.minhas, susto: sustos.pendenteDe(usuario), mover });
+}));
+
+// ---- Mensagem de susto (só a equipe manda; cada pessoa pode desligar) ----
+const sustos = criarSustos({ arquivo: path.join(path.dirname(ARQUIVO_DADOS), 'sustos.json') });
+const ultimoSusto = new Map(); // quem mandou -> horário (freio: um a cada 5 s)
+app.post('/admin/sustos', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  exigirEquipe(usuario);
+  const b = req.body || {};
+  const para = idPessoa(b.para);
+  if (!para || acesso.situacao(para).estado !== 'ok') throw new ErroRegra(404, 'Pessoa não encontrada ou sem acesso.');
+  const t = Date.now();
+  if (t - (ultimoSusto.get(usuario) || 0) < 5000) throw new ErroRegra(429, 'Espere uns segundos antes de mandar outro susto.');
+  sustos.enviar(usuario, para, { imagem: b.imagem, som: b.som, deNome: sessao.perfil.nome || '' });
+  ultimoSusto.set(usuario, t);
+  auditar(usuario, 'susto', para, b.som ? 'imagem com som' : 'imagem');
+  res.json({ ok: true, online: online(para) });
+}));
+app.get('/sustos/:id', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  res.json(sustos.pegar(String(req.params.id), usuario));
+}));
+app.post('/servidores/:id/mover', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
+  if (!servidor.souDono && !ehEquipe(usuario)) throw new ErroRegra(403, 'Só o dono do servidor, administradores e moderadores podem mover pessoas.');
+  const alvo = idPessoa((req.body || {}).usuario);
+  const canalId = String((req.body || {}).canal || '');
+  const canal = servidor.canais.find((c) => c.id === canalId && c.tipo === 'voz');
+  if (!canal) throw new ErroRegra(404, 'Canal de voz não encontrado.');
+  if (!servidor.membros.some((m) => m.usuario === alvo)) throw new ErroRegra(404, 'Essa pessoa não é deste servidor.');
+  const p = presenca.has(servidor.id) ? presenca.get(servidor.id).get(alvo) : null;
+  if (!p || !p.canalVoz || p.ultimo < Date.now() - TTL_PRESENCA_MS) throw new ErroRegra(409, 'Essa pessoa não está num canal de voz deste servidor.');
+  if (p.canalVoz === canal.id) throw new ErroRegra(409, 'Essa pessoa já está nesse canal.');
+  movimentos.set(alvo, { servidorId: servidor.id, canalId: canal.id, por: (sessao.perfil.nome || '').slice(0, 40), ts: Date.now() });
+  passesMovimento.set(`${alvo}|${salaDoCanal(servidor.id, canal.id)}`, Date.now() + VALIDADE_MOVIMENTO_MS);
+  if (!servidor.souDono) auditar(usuario, 'mover', alvo, `${servidor.nome} → ${canal.nome}`);
+  res.json({ ok: true });
+}));
+
+// ---- Prévia da transmissão: uma "foto" pequena do que a pessoa está transmitindo ----
+// Quem transmite manda uma imagem pequena (JPEG) a cada ~15 s; quem é do servidor vê no menu da pessoa.
+// Fica só na memória e some em 1 minuto (ou quando a transmissão para).
+const previasTela = new Map(); // `${servidorId}|${usuario}` -> { imagem: Buffer, ts }
+const VALIDADE_PREVIA_MS = 60 * 1000;
+setInterval(() => { const t = Date.now(); for (const [k, v] of previasTela) if (t - v.ts > VALIDADE_PREVIA_MS) previasTela.delete(k); }, 20000).unref();
+app.post('/servidores/:id/previa-tela', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const servidor = repo.obter(req.params.id, usuario);
+  const texto = (req.body || {}).imagem;
+  if (texto === null) { previasTela.delete(`${servidor.id}|${usuario}`); return res.json({ ok: true }); }
+  // Freio: o app manda uma a cada 10 s; mais rápido que 3 s é ignorado (sem gastar memória nem processador).
+  const anterior = previasTela.get(`${servidor.id}|${usuario}`);
+  if (anterior && Date.now() - anterior.ts < 3000) return res.json({ ok: true });
+  if (typeof texto !== 'string' || texto.length > 160000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(texto)) throw new ErroRegra(400, 'Prévia inválida.');
+  const b = Buffer.from(texto, 'base64');
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new ErroRegra(415, 'A prévia precisa ser JPEG.');
+  previasTela.set(`${servidor.id}|${usuario}`, { imagem: b, ts: Date.now() });
+  res.json({ ok: true });
+}));
+app.get('/servidores/:id/previa-tela/:usuario', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const servidor = repo.obter(req.params.id, usuario); // só quem é do servidor
+  const alvo = idPessoa(req.params.usuario);
+  const v = previasTela.get(`${servidor.id}|${alvo}`);
+  const p = presenca.has(servidor.id) ? presenca.get(servidor.id).get(alvo) : null;
+  if (!v || Date.now() - v.ts > VALIDADE_PREVIA_MS || !p || !p.transmitindo) throw new ErroRegra(404, 'Sem prévia.');
+  // Canal com aprovação (o dono escolhe quem entra): a prévia é só de quem está nele, do dono e da equipe.
+  // Sem isso, qualquer membro do servidor via o que passava num canal fechado.
+  const canalDele = servidor.canais.find((c) => c.id === p.canalVoz);
+  if (alvo !== usuario && canalDele && canalDele.aprovacao === true && !servidor.souDono && !ehEquipe(usuario)) {
+    const eu = presenca.get(servidor.id).get(usuario);
+    if (!eu || eu.canalVoz !== p.canalVoz || eu.ultimo < Date.now() - TTL_PRESENCA_MS) {
+      throw new ErroRegra(403, 'Esse canal precisa de aprovação: a prévia é só pra quem está nele.');
+    }
+  }
+  res.json({ imagem: `data:image/jpeg;base64,${v.imagem.toString('base64')}`, ts: v.ts });
+}));
+
+// A foto do Discord fica guardada desde o login. Quando a pessoa troca a foto no Discord, o app
+// (que vê o Discord aberto no PC) manda o código da foto nova; o servidor só aceita se o link
+// dessa foto existe de verdade no Discord pra ESTA conta (ninguém usa a foto de outra pessoa).
+const ultimaFoto = new Map(); // usuario -> horário (uma conferência por minuto)
+app.post('/conta/avatar', rota(async (req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const m = /^discord:(\d{5,25})$/.exec(usuario);
+  if (sessao.tipo !== 'discord' || !m) throw new ErroRegra(400, 'Só contas do Discord têm foto do Discord.');
+  const hash = (req.body || {}).avatar;
+  if (hash !== null && (typeof hash !== 'string' || !/^(a_)?[0-9a-f]{32}$/.test(hash))) throw new ErroRegra(400, 'Foto inválida.');
+  const perfil = montarPerfilDiscord({ id: m[1], global_name: sessao.perfil.nome || 'x', avatar: hash });
+  if (!perfil) throw new ErroRegra(400, 'Foto inválida.');
+  if (perfil.avatar === sessao.perfil.avatar) return res.json({ avatar: perfil.avatar });
+  const agora = Date.now();
+  if (agora - (ultimaFoto.get(usuario) || 0) < 60 * 1000) throw new ErroRegra(429, 'Espere um pouco.');
+  ultimaFoto.set(usuario, agora);
+  if (hash) {
+    let ok = false;
+    try {
+      const r = await fetch(perfil.avatar, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+      ok = r.status === 200 && /^image\//.test(r.headers.get('content-type') || '');
+      try { await r.body?.cancel(); } catch (e) { /* só precisava saber se existe */ }
+    } catch (e) { ok = false; }
+    if (!ok) throw new ErroRegra(422, 'O Discord não confirmou essa foto.');
+  }
+  sessoes.atualizarAvatar(usuario, perfil.avatar);
+  amigos.registrar(usuario, { nome: sessao.perfil.nome, avatar: perfil.avatar });
+  res.json({ avatar: perfil.avatar });
+}));
+
+app.get('/conta/sustos', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  res.json({ receber: sustos.recebe(usuario) });
+}));
+app.post('/conta/sustos', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const receber = (req.body || {}).receber;
+  if (typeof receber !== 'boolean') throw new ErroRegra(400, 'Valor inválido.');
+  sustos.definirReceber(usuario, receber);
+  res.json({ receber: sustos.recebe(usuario) });
+}));
+
+// Atender, entrar (quem ligou, depois que atenderam), recusar e desligar.
+async function tokenDaChamada(sala, usuario, sessao) {
+  return { token: await criarToken(usuario, sala, sessao.perfil.nome || usuario, sessao.perfil.avatar || '', sessao.perfil.nome), url: LIVEKIT_URL };
+}
+app.post('/chamadas/:id/aceitar', rota(async (req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  exigirAmigo(usuario, chamadas.quemLigou(req.params.id, usuario)); // confere antes de mudar a ligação
+  const c = chamadas.aceitar(req.params.id, usuario);
+  res.json({ chamada: { ...c, sala: undefined }, ...(await tokenDaChamada(c.sala, usuario, sessao)) });
+}));
+app.post('/chamadas/:id/entrar', rota(async (req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const sala = chamadas.salaPara(req.params.id, usuario);
+  res.json(await tokenDaChamada(sala, usuario, sessao));
+}));
+app.post('/chamadas/:id/recusar', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  res.json({ chamada: chamadas.recusar(req.params.id, usuario) });
+}));
+app.post('/chamadas/:id/encerrar', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  res.json({ chamada: chamadas.encerrar(req.params.id, usuario) });
 }));
 
 // ---- Mensagens diretas (só entre amigos) ----
@@ -934,13 +1524,35 @@ app.post('/dm/:outro/mensagens', rota((req, res, usuario, sessao) => {
     usuario, nome: nomeDoAutor(req, sessao, usuario), avatar: sessao.perfil.avatar || '', texto: (req.body || {}).texto,
   });
   metricas.contar('msgDm');
+  estatisticas.contarMensagem(usuario);
   res.status(201).json({ mensagem: mensagemPublica(msg) });
+  avisarDm(usuario, req.params.outro, msg);
+}));
+
+app.post('/dm/:outro/imagens', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
+  const r = enviarComImagem(chaveDm(usuario, req.params.outro), usuario, sessao, req);
+  res.status(201).json({ mensagem: r.publica });
+  avisarDm(usuario, req.params.outro, r.msg);
+}));
+app.get('/dm/:outro/mensagens/:seq/imagem', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
+  entregarImagem(chaveDm(usuario, req.params.outro), inteiro(req.params.seq), res);
 }));
 
 app.patch('/dm/:outro/mensagens/:seq', rota((req, res, usuario, sessao) => {
   exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
   const msg = conversas.editar(chaveDm(usuario, req.params.outro), inteiro(req.params.seq), usuario, (req.body || {}).texto);
   metricas.contar('msgEditadas');
+  res.json({ mensagem: mensagemPublica(msg) });
+}));
+
+app.post('/dm/:outro/mensagens/:seq/reacao', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
+  exigirRitmo(usuario);
+  const msg = conversas.reagir(chaveDm(usuario, req.params.outro), inteiro(req.params.seq), usuario, (req.body || {}).emoji);
+  metricas.contar('reacoes');
+  if ((msg.reacoes && msg.reacoes[(req.body || {}).emoji] || []).includes(usuario)) estatisticas.contarReacao(usuario);
   res.json({ mensagem: mensagemPublica(msg) });
 }));
 
@@ -1008,6 +1620,12 @@ app.post('/denuncias', rota((req, res, usuario, sessao) => {
 // ============================================================
 // Administração (só administradores)
 // ============================================================
+// Equipe = administrador ou moderador. O moderador cuida só de pedidos de acesso, denúncias e advertências.
+// Moderador só vale com o acesso em dia (banido, suspenso ou removido não modera, mesmo que o cargo tenha ficado).
+const ehEquipe = (usuario) => acesso.ehAdmin(usuario) || (adminExtra.ehModerador(usuario) && acesso.situacao(usuario).estado === 'ok');
+function exigirEquipe(usuario) {
+  if (!ehEquipe(usuario)) throw new ErroRegra(403, 'Só a administração do Estrivisor pode fazer isso.');
+}
 function exigirAdmin(usuario) {
   if (!acesso.ehAdmin(usuario)) throw new ErroRegra(403, 'Só o administrador do Estrivisor pode fazer isso.');
 }
@@ -1019,15 +1637,23 @@ function auditar(usuario, acao, alvo, detalhe) {
 async function cortarAcesso(usuario) {
   tirarPresencaDeTodos(usuario);
   const salas = repo.servidoresDe(usuario).flatMap((s) => s.canais.map((c) => salaDoCanal(s.id, c.id)));
+  salas.push(...chamadas.encerrarDe(usuario)); // ligações entre amigos também acabam
   await desconectar(salas, usuario);
 }
 function exigirAlvoPunivel(usuario, alvo) {
   if (!/^(discord|local):[A-Za-z0-9-]{1,40}$/.test(String(alvo || ''))) throw new ErroRegra(400, 'Pessoa inválida.');
   if (acesso.ehAdmin(alvo)) throw new ErroRegra(400, 'Administradores não podem ser punidos.');
   if (alvo === usuario) throw new ErroRegra(400, 'Você não pode fazer isso consigo mesmo.');
+  if (adminExtra.ehModerador(alvo) && !acesso.ehAdmin(usuario)) throw new ErroRegra(403, 'Só o administrador pode punir um moderador.');
 }
 async function aplicarPunicao(usuario, { alvo, tipo, dias, motivo }) {
   exigirAlvoPunivel(usuario, alvo);
+  if (!acesso.ehAdmin(usuario) && adminExtra.ehModerador(alvo)) throw new ErroRegra(403, 'Moderadores não podem punir outros moderadores. Fale com o administrador.');
+  // Moderador não pode trocar uma punição mais forte por uma mais leve (ex.: um ban do administrador por 1 dia de suspensão).
+  if (!acesso.ehAdmin(usuario)) {
+    const atual = acesso.punicao(alvo);
+    if (atual) throw new ErroRegra(409, atual.tipo === 'ban' ? 'Essa pessoa já está banida.' : 'Essa pessoa já está suspensa. Só o administrador pode mudar a punição.');
+  }
   const texto = limparTexto(motivo, 200);
   if (!texto) throw new ErroRegra(400, 'Escreva o motivo.');
   let ate = null;
@@ -1040,25 +1666,32 @@ async function aplicarPunicao(usuario, { alvo, tipo, dias, motivo }) {
   }
   acesso.punir(alvo, { tipo, ate, motivo: texto, por: usuario, nome: nomeConhecido(alvo) });
   auditar(usuario, tipo === 'ban' ? 'banir' : 'suspender', alvo, `${texto}${ate ? ' (até ' + quando(ate) + ')' : ''}`);
+  if (adminExtra.tirarModerador(alvo, { avisar: false })) auditar(usuario, 'tirar-moderador', alvo, 'perdeu o cargo junto com a punição');
   await cortarAcesso(alvo);
 }
 
 app.get('/admin/acesso', rota((req, res, usuario) => {
-  exigirAdmin(usuario);
-  res.json({ restrito: ACESSO_RESTRITO, ...acesso.listar(), denunciasAbertas: moderacao.abertas() });
+  exigirEquipe(usuario);
+  res.json({ restrito: ACESSO_RESTRITO, ...acesso.listar(), denunciasAbertas: moderacao.abertas(), papel: acesso.ehAdmin(usuario) ? 'admin' : 'moderador' });
 }));
 
 app.post('/admin/acesso/autorizar', rota((req, res, usuario) => {
-  exigirAdmin(usuario);
-  const alvo = String((req.body || {}).usuario || '');
-  if (!/^discord:\d{5,25}$/.test(alvo)) throw new ErroRegra(400, 'Pessoa inválida.');
-  acesso.autorizar(alvo, usuario);
-  auditar(usuario, 'liberar', alvo, '');
+  exigirEquipe(usuario);
+  // Aceita "discord:123..." (botão do pedido) ou só os números do ID do Discord (liberar sem a pessoa ter pedido).
+  let alvo = String((req.body || {}).usuario || '').trim();
+  if (/^\d{5,25}$/.test(alvo)) alvo = 'discord:' + alvo;
+  if (!/^discord:\d{5,25}$/.test(alvo)) throw new ErroRegra(400, 'ID do Discord inválido (são só números, de 17 a 20 dígitos).');
+  const nome = limparTexto((req.body || {}).nome, 40);
+  const temPedido = acesso.listar().pedidos.some((p) => p.usuario === alvo);
+  // Moderador libera quem PEDIU; liberar alguém que nunca pediu (pelo ID) é só do administrador.
+  if (!temPedido && !acesso.ehAdmin(usuario)) throw new ErroRegra(403, 'Moderadores só liberam quem está na lista de pedidos. Para liberar pelo ID, fale com o administrador.');
+  if (!temPedido && nome) acesso.autorizarPorId(alvo, nome, usuario); else acesso.autorizar(alvo, usuario);
+  auditar(usuario, temPedido ? 'liberar' : 'liberar-por-id', alvo, !temPedido && nome ? nome : '');
   res.json({ ok: true });
 }));
 
 app.post('/admin/acesso/negar', rota((req, res, usuario) => {
-  exigirAdmin(usuario);
+  exigirEquipe(usuario);
   const alvo = idPessoa((req.body || {}).usuario);
   acesso.negar(alvo);
   auditar(usuario, 'negar', alvo, '');
@@ -1071,6 +1704,7 @@ app.delete('/admin/acesso/:alvo', rota(async (req, res, usuario) => {
   if (acesso.ehAdmin(alvo)) throw new ErroRegra(400, 'Administradores não podem ser removidos por aqui.');
   acesso.revogar(alvo);
   auditar(usuario, 'remover-acesso', alvo, '');
+  if (adminExtra.tirarModerador(alvo, { avisar: false })) auditar(usuario, 'tirar-moderador', alvo, 'perdeu o cargo junto com o acesso');
   await cortarAcesso(alvo);
   res.json({ ok: true });
 }));
@@ -1087,11 +1721,13 @@ app.post('/admin/desfazer-punicao', rota((req, res, usuario) => {
   const alvo = idPessoa((req.body || {}).usuario);
   if (!acesso.desfazerPunicao(alvo)) throw new ErroRegra(404, 'Esta pessoa não está punida.');
   auditar(usuario, 'desfazer-punicao', alvo, '');
+  // Cargo que sobrou (ex.: banido pela linha de comando): quem volta não volta moderador sem alguém decidir.
+  if (adminExtra.tirarModerador(alvo, { avisar: false })) auditar(usuario, 'tirar-moderador', alvo, 'cargo antigo removido ao voltar');
   res.json({ ok: true });
 }));
 
 app.get('/admin/pessoas', rota((req, res, usuario) => {
-  exigirAdmin(usuario);
+  exigirEquipe(usuario);
   const l = acesso.listar();
   const ids = new Set([...ADMINS, ...l.autorizados.map((a) => a.usuario), ...l.punidos.map((p) => p.usuario)]);
   const pessoas = [...ids].map((u) => {
@@ -1100,7 +1736,7 @@ app.get('/admin/pessoas', rota((req, res, usuario) => {
     const sit = acesso.situacao(u);
     const aceite = acesso.aceiteDe(u);
     return {
-      usuario: u, nome: dir.nome || aut.nome || u, avatar: dir.avatar || '', admin: acesso.ehAdmin(u),
+      usuario: u, nome: dir.nome || aut.nome || u, avatar: dir.avatar || '', admin: acesso.ehAdmin(u), moderador: adminExtra.ehModerador(u),
       desde: aut.desde || null, ultimaVez: visto.get(u) || acesso.ultimaVez(u), online: online(u),
       servidores: repo.servidoresDe(u).map((s) => s.nome),
       aceite: aceite ? { versao: aceite.versao, ts: aceite.ts } : null,
@@ -1121,22 +1757,33 @@ app.delete('/admin/servidores/:id', rota(async (req, res, usuario) => {
   const { salas, nome, dono } = repo.apagarComoAdmin(req.params.id);
   presenca.delete(req.params.id);
   conversas.apagarPrefixo(`c:${req.params.id}:`);
+  sonsDoServidor.apagarServidor(req.params.id);
   await desconectar(salas, null);
   auditar(usuario, 'apagar-servidor', dono, `Servidor "${nome}"`);
   res.json({ ok: true });
 }));
 
 app.get('/admin/denuncias', rota((req, res, usuario) => {
-  exigirAdmin(usuario);
+  exigirEquipe(usuario);
   res.json({ denuncias: moderacao.listarDenuncias() });
 }));
 
 app.post('/admin/denuncias/:id/resolver', rota(async (req, res, usuario) => {
-  exigirAdmin(usuario);
+  exigirEquipe(usuario);
   const b = req.body || {};
+  // A ação só vale como texto exato: ["banir"] (lista) passava pelas checagens do moderador e virava "banir" depois.
+  const acao = typeof b.acao === 'string' ? b.acao : '';
+  if (!['ignorar', 'remover-mensagem', 'suspender', 'banir'].includes(acao)) throw new ErroRegra(400, 'Ação inválida.');
   const d = moderacao.denuncia(req.params.id);
   if (!d) throw new ErroRegra(404, 'Denúncia não encontrada.');
-  const acao = String(b.acao || '');
+  // Denúncia já resolvida não se resolve de novo (senão dava pra trocar a decisão de outra pessoa).
+  if (d.estado !== 'aberta') throw new ErroRegra(409, 'Esta denúncia já foi resolvida.');
+  if (!acesso.ehAdmin(usuario)) { // moderador: pode ignorar, remover a mensagem e suspender por até 7 dias
+    if (acao === 'banir') throw new ErroRegra(403, 'Só o administrador pode banir. Você pode suspender por até 7 dias.');
+    if (acao === 'suspender' && !(Number(b.dias) >= 1 && Number(b.dias) <= 7)) throw new ErroRegra(403, 'Moderadores podem suspender por até 7 dias.');
+    // Denúncia contra ele mesmo ou contra outro moderador fica pro administrador.
+    if (d.alvo === usuario || adminExtra.ehModerador(d.alvo)) throw new ErroRegra(403, 'Denúncias contra moderadores (inclusive você) ficam com o administrador.');
+  }
   let nota = '';
   if (acao === 'remover-mensagem') {
     if (!d.origem || !d.origem.chave) throw new ErroRegra(400, 'Esta denúncia não é de uma mensagem.');
@@ -1151,6 +1798,279 @@ app.post('/admin/denuncias/:id/resolver', rota(async (req, res, usuario) => {
   moderacao.resolverDenuncia(d.id, { acao, por: usuario, nota });
   auditar(usuario, `denuncia-${acao}`, d.alvo, `Denúncia #${d.id} (${d.motivo})`);
   res.json({ ok: true });
+}));
+
+// ============================================================
+// Administração, parte 2 (veja adminextra.js): ficha da pessoa, notas, advertências, aviso geral,
+// chamadas ao vivo, gerenciar um servidor por dentro, espaço, configurações ao vivo, interruptores e moderadores.
+// ============================================================
+// O que cada app pergunta de tempos em tempos: advertências pra ler, aviso geral e modo manutenção.
+app.get('/conta/avisos', rota((req, res, usuario) => {
+  const c = adminExtra.config();
+  res.json({
+    advertencias: adminExtra.advertenciasPendentes(usuario),
+    aviso: adminExtra.avisoAtual(),
+    manutencao: c.manutencao ? (c.manutencaoTexto || 'O Estrivisor está em manutenção. Volte daqui a pouco.') : null,
+    recursos: adminExtra.recursos(),
+    // Cargo atual (o app mostra/esconde "Administração" sem precisar reiniciar) e o aviso de mudança, se houver.
+    papel: acesso.ehAdmin(usuario) ? 'admin' : adminExtra.ehModerador(usuario) ? 'moderador' : null,
+    cargo: adminExtra.cargoPendente(usuario),
+  });
+}, { semAceite: true }));
+app.post('/conta/cargo/:id/visto', rota((req, res, usuario) => {
+  adminExtra.marcarCargoVisto(usuario, String(req.params.id || ''));
+  res.json({ ok: true });
+}, { semAceite: true }));
+app.post('/conta/advertencias/:id/lida', rota((req, res, usuario) => {
+  adminExtra.marcarLida(usuario, String(req.params.id || ''));
+  res.json({ ok: true });
+}, { semAceite: true }));
+
+// ---- Encerrar as sessões de uma pessoa (ela precisa entrar de novo em todos os aparelhos) ----
+app.post('/admin/sessoes/encerrar', rota(async (req, res, usuario) => {
+  exigirAdmin(usuario);
+  const alvo = idPessoa((req.body || {}).usuario);
+  if (acesso.ehAdmin(alvo) && alvo !== usuario) throw new ErroRegra(400, 'Não dá para encerrar as sessões de outro administrador.');
+  const antes = sessoes.resumoDe(alvo).aparelhos;
+  if (alvo !== usuario) await cortarAcesso(alvo);
+  sessoes.revogarDe(alvo);
+  auditar(usuario, 'encerrar-sessoes', alvo, `${antes} aparelho(s)`);
+  res.json({ ok: true, aparelhos: antes });
+}));
+
+// ---- Ficha da pessoa ----
+app.get('/admin/pessoas/:id', rota((req, res, usuario) => {
+  exigirEquipe(usuario);
+  const u = idPessoa(req.params.id);
+  const dir = amigos.existe(u) ? amigos.pessoa(u) : { nome: '', avatar: '' };
+  const lista = acesso.listar();
+  const aut = lista.autorizados.find((a) => a.usuario === u) || {};
+  const sit = acesso.situacao(u);
+  const aceite = acesso.aceiteDe(u);
+  const uso = estatisticas.resumoCompleto(u);
+  const app_ = metricas.dadosDe(u);
+  const denuncias = moderacao.listarDenuncias();
+  const q = chaves.nivelDe(u, acesso.ehAdmin(u));
+  res.json({
+    pessoa: {
+      usuario: u, nome: dir.nome || aut.nome || u, avatar: dir.avatar || '', admin: acesso.ehAdmin(u), moderador: adminExtra.ehModerador(u),
+      estado: sit.estado === 'nao-liberado' ? 'removido' : sit.estado,
+      punicao: sit.punicao ? { tipo: sit.punicao.tipo, ate: sit.punicao.ate, motivo: sit.punicao.motivo, ts: sit.punicao.ts } : null,
+      online: online(u), ultimaVez: visto.get(u) || acesso.ultimaVez(u), liberadoEm: aut.desde || null, liberadoPor: aut.por ? nomeConhecido(aut.por) : null,
+      aceite: aceite ? { versao: aceite.versao, ts: aceite.ts } : null,
+    },
+    servidores: repo.servidoresDe(u).map((s) => ({ id: s.id, nome: s.nome, papel: s.dono === u ? 'dono' : 'membro', apelido: (s.membros.find((m) => m.usuario === u) || {}).nome || '' })),
+    amigos: amigos.amigosDe(u).length,
+    sessoes: sessoes.resumoDe(u),
+    app: { versao: app_.versaoDoAppUsada, primeiroDia: app_.primeiroDiaDeUso, diasAtivos31: app_.diasDeUsoNosUltimos31Dias.length },
+    uso: { vozSegundos: uso.voz, telaSegundos: uso.tela, mensagens: uso.msgs, reacoes: uso.reacoes, diasAtivos: uso.diasAtivos },
+    qualidade: { nome: q.nome, ate: q.ate },
+    denuncias: { contra: denuncias.filter((d) => d.alvo === u).length, contraAbertas: denuncias.filter((d) => d.alvo === u && d.estado === 'aberta').length, feitas: denuncias.filter((d) => d.de === u).length },
+    historico: moderacao.historico(1000).filter((h) => h.alvo === u).slice(0, 30),
+    notas: adminExtra.notasDe(u).reverse(),
+    advertencias: adminExtra.advertenciasDe(u).reverse().map((a) => ({ id: a.id, ts: a.ts, texto: a.texto, lidaEm: a.lidaEm, porNome: a.por ? nomeConhecido(a.por) : '' })),
+  });
+}));
+app.post('/admin/pessoas/:id/notas', rota((req, res, usuario) => {
+  exigirEquipe(usuario);
+  const u = idPessoa(req.params.id);
+  res.status(201).json({ nota: adminExtra.anotar(u, (req.body || {}).texto, usuario, nomeConhecido(usuario)) });
+}));
+app.delete('/admin/pessoas/:id/notas/:nota', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  if (!adminExtra.apagarNota(idPessoa(req.params.id), String(req.params.nota || ''))) throw new ErroRegra(404, 'Nota não encontrada.');
+  res.json({ ok: true });
+}));
+
+// ---- Advertência (aviso formal: a pessoa precisa ler e clicar em "Entendi") ----
+app.post('/admin/advertir', rota((req, res, usuario) => {
+  exigirEquipe(usuario);
+  const alvo = String((req.body || {}).usuario || '');
+  exigirAlvoPunivel(usuario, alvo);
+  if (!acesso.ehAdmin(usuario) && adminExtra.ehModerador(alvo)) throw new ErroRegra(403, 'Moderadores não podem advertir outros moderadores. Fale com o administrador.');
+  const adv = adminExtra.advertir(alvo, (req.body || {}).texto, usuario);
+  auditar(usuario, 'advertir', alvo, adv.texto.slice(0, 120));
+  res.status(201).json({ ok: true });
+}));
+
+// ---- Aviso geral (aparece pra todo mundo no app) ----
+app.get('/admin/aviso', rota((req, res, usuario) => { exigirAdmin(usuario); res.json({ aviso: adminExtra.avisoAtual() }); }));
+app.post('/admin/aviso', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const a = adminExtra.definirAviso((req.body || {}).texto, (req.body || {}).horas, usuario);
+  auditar(usuario, 'aviso-geral', '', a.texto.slice(0, 120));
+  res.status(201).json({ aviso: adminExtra.avisoAtual() });
+}));
+app.delete('/admin/aviso', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  if (adminExtra.tirarAviso()) auditar(usuario, 'tirar-aviso-geral', '', '');
+  res.json({ ok: true });
+}));
+
+// ---- Chamadas ao vivo ----
+app.get('/admin/chamadas', rota(async (req, res, usuario) => {
+  exigirAdmin(usuario);
+  let rooms;
+  try { rooms = await comPrazo(roomService.listRooms()); }
+  catch (e) { throw new ErroRegra(503, 'O servidor de voz (LiveKit) não respondeu.'); }
+  const chamadas = [];
+  // Pergunta de todas as salas ao mesmo tempo (uma sala lenta não atrasa as outras).
+  const ativas = (rooms || []).filter((x) => Number(x.numParticipants) > 0).slice(0, 60);
+  const respostas = await Promise.all(ativas.map((r) => comPrazo(roomService.listParticipants(r.name)).catch(() => null)));
+  for (let i = 0; i < ativas.length; i++) {
+    const r = ativas[i];
+    const participantes = respostas[i] || [];
+    if (!participantes.length) continue;
+    const alvo = interpretarSala(r.name);
+    const srv = alvo ? repo.servidorPorId(alvo.servidorId) : null;
+    const canal = srv ? srv.canais.find((c) => c.id === alvo.canalId) : null;
+    chamadas.push({
+      sala: r.name,
+      servidor: srv ? srv.nome : (String(r.name).startsWith('chamada_') ? '📞 Ligação entre amigos' : '(servidor apagado)'),
+      canal: canal ? canal.nome : (alvo ? alvo.canalId : (String(r.name).startsWith('chamada_') ? 'particular' : r.name)),
+      pessoas: participantes.map((p) => ({
+        usuario: p.identity, nome: limparTexto(String(p.name || ''), 40) || p.identity, conta: nomeConhecido(p.identity),
+        transmitindo: (p.tracks || []).some((f) => faixaEhDe(f, FAIXA.TELA) && !f.muted),
+        microfone: (p.tracks || []).some((f) => faixaEhDe(f, FAIXA.MICROFONE) && !f.muted),
+      })),
+    });
+  }
+  res.json({ chamadas });
+}));
+app.post('/admin/chamadas/remover', rota(async (req, res, usuario) => {
+  exigirAdmin(usuario);
+  const sala = String((req.body || {}).sala || '');
+  if (!interpretarSala(sala) && !chamadas.ehSalaDeLigacao(sala)) throw new ErroRegra(400, 'Sala inválida.');
+  const alvo = idPessoa((req.body || {}).usuario);
+  try { await comPrazo(roomService.removeParticipant(sala, alvo)); }
+  catch (e) { throw new ErroRegra(404, 'Essa pessoa não está mais nessa chamada.'); }
+  auditar(usuario, 'tirar-da-chamada', alvo, sala);
+  res.json({ ok: true });
+}));
+
+// ---- Gerenciar um servidor por dentro ----
+function servidorParaAdmin(id) {
+  const s = repo.servidorPorId(String(id || ''));
+  if (!s) throw new ErroRegra(404, 'Servidor não encontrado.');
+  return s;
+}
+app.get('/admin/servidores/:id', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const s = servidorParaAdmin(req.params.id);
+  const t = Date.now();
+  res.json({ servidor: {
+    id: s.id, nome: s.nome, criadoEm: s.criadoEm, dono: s.dono,
+    membros: s.membros.map((m) => ({ usuario: m.usuario, apelido: m.nome, conta: nomeConhecido(m.usuario), dono: m.usuario === s.dono, entrouEm: m.entrouEm, online: online(m.usuario) })),
+    canais: s.canais.map((c) => ({ id: c.id, nome: c.nome, tipo: c.tipo, aprovacao: c.aprovacao === true, mensagens: c.tipo === 'texto' ? conversas.ultimaSeq(chaveCanal(s.id, c.id)) : undefined })),
+    banidos: (s.banidos || []).map((b) => ({ usuario: b.usuario, nome: b.nome, ts: b.ts })),
+    convitesAtivos: (s.convites || []).filter((c) => c.expiraEm > t).length,
+  } });
+}));
+app.post('/admin/servidores/:id/expulsar', rota(async (req, res, usuario) => {
+  exigirAdmin(usuario);
+  const s = servidorParaAdmin(req.params.id);
+  const alvo = idPessoa((req.body || {}).alvo);
+  const { salas } = repo.expulsar(s.id, s.dono, alvo);
+  tirarPresenca(s.id, alvo);
+  await desconectar(salas, alvo);
+  auditar(usuario, 'expulsar-do-servidor', alvo, `Servidor "${s.nome}"`);
+  res.json({ ok: true });
+}));
+app.delete('/admin/servidores/:id/banidos/:alvo', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const s = servidorParaAdmin(req.params.id);
+  const alvo = idPessoa(req.params.alvo);
+  repo.desbanir(s.id, s.dono, alvo);
+  auditar(usuario, 'liberar-volta-ao-servidor', alvo, `Servidor "${s.nome}"`);
+  res.json({ ok: true });
+}));
+app.post('/admin/servidores/:id/transferir', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const s = servidorParaAdmin(req.params.id);
+  const novoDono = idPessoa((req.body || {}).novoDono);
+  repo.transferir(s.id, s.dono, novoDono);
+  auditar(usuario, 'trocar-dono-do-servidor', novoDono, `Servidor "${s.nome}"`);
+  res.json({ ok: true });
+}));
+
+// ---- Espaço em disco (imagens e sons), por servidor ----
+app.get('/admin/espaco', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const total = imagensDoChat.situacao();
+  let somaServidores = 0;
+  const servidores = repo.listarTodos().map((s) => {
+    const bruto = repo.servidorPorId(s.id);
+    const img = { bytes: 0, originais: 0, compactadas: 0 };
+    for (const c of bruto.canais.filter((x) => x.tipo === 'texto')) {
+      const u = imagensDoChat.usoDe(chaveCanal(s.id, c.id));
+      img.bytes += u.bytes; img.originais += u.originais; img.compactadas += u.compactadas;
+    }
+    somaServidores += img.bytes;
+    const sons = sonsDoServidor.listar(s.id);
+    return { id: s.id, nome: s.nome, imagens: img, sons: { quantidade: sons.length, bytes: sons.reduce((n, x) => n + (x.bytes || 0), 0) }, mensagens: conversas.resumoPorPrefixo(`c:${s.id}:`).reduce((n, x) => n + x.mensagens, 0) };
+  }).sort((a, b) => (b.imagens.bytes + b.sons.bytes) - (a.imagens.bytes + a.sons.bytes));
+  res.json({ total, tetoGB: IMAGENS_MAX_GB, conversasPrivadas: { bytes: Math.max(0, total.bytes - somaServidores) }, servidores });
+}));
+app.post('/admin/espaco/compactar', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const s = servidorParaAdmin((req.body || {}).servidorId);
+  let feitas = 0; let liberado = 0;
+  for (const c of s.canais.filter((x) => x.tipo === 'texto')) {
+    const r = imagensDoChat.compactarConversa(chaveCanal(s.id, c.id));
+    feitas += r.feitas; liberado += r.liberado;
+  }
+  auditar(usuario, 'compactar-imagens', '', `Servidor "${s.nome}": ${feitas} imagem(ns), ${Math.round(liberado / 1048576)} MB liberados`);
+  res.json({ ok: true, feitas, liberado });
+}));
+
+// ---- Sistema: configurações ao vivo, interruptores e moderadores ----
+function situacaoDoSistema() {
+  return {
+    config: adminExtra.config(),
+    valendo: { versaoMinima: versaoMinimaAtual() || null, maxPorSala: maxPorSalaAtual() },
+    doArquivo: { versaoMinima: String(process.env.APP_VERSAO_MINIMA || '').trim() || null, maxPorSala: MAX_POR_SALA },
+    recursos: adminExtra.recursos(),
+    moderadores: adminExtra.listarModeradores().map((m) => ({ usuario: m.usuario, nome: nomeConhecido(m.usuario), desde: m.desde })),
+    aviso: adminExtra.avisoAtual(),
+  };
+}
+app.get('/admin/sistema', rota((req, res, usuario) => { exigirAdmin(usuario); res.json(situacaoDoSistema()); }));
+app.post('/admin/sistema/config', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  // Trava contra se trancar pra fora: a versão mínima não pode ser mais nova que o app de quem está mudando
+  // (essa checagem vale antes do login, então nem o administrador conseguiria voltar pra desfazer).
+  const pedida = (req.body || {}).versaoMinima;
+  if (typeof pedida === 'string' && pedida.trim() && versaoAntiga(req.get('x-app-versao'), pedida.trim())) {
+    throw new ErroRegra(400, `O seu próprio app está numa versão mais antiga que ${pedida.trim()}: você ficaria trancado pra fora. Atualize o seu app antes.`);
+  }
+  const antes = adminExtra.config();
+  const depois = adminExtra.definirConfig(req.body || {});
+  const mudou = Object.keys(depois).filter((k) => depois[k] !== antes[k]).map((k) => `${k}: ${depois[k] === null ? 'padrão' : depois[k]}`);
+  if (mudou.length) auditar(usuario, 'mudar-configuracao', '', mudou.join(' · ').slice(0, 200));
+  res.json(situacaoDoSistema());
+}));
+app.post('/admin/sistema/recurso', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const { nome, ligado } = req.body || {};
+  adminExtra.definirRecurso(String(nome || ''), ligado === true);
+  auditar(usuario, ligado === true ? 'ligar-recurso' : 'desligar-recurso', '', String(nome));
+  res.json(situacaoDoSistema());
+}));
+app.post('/admin/moderadores', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const alvo = idPessoa((req.body || {}).usuario);
+  if (acesso.ehAdmin(alvo)) throw new ErroRegra(400, 'Essa pessoa já é administradora.');
+  if (acesso.situacao(alvo).estado !== 'ok') throw new ErroRegra(400, 'Só quem tem acesso liberado pode ser moderador.');
+  adminExtra.tornarModerador(alvo, usuario);
+  auditar(usuario, 'tornar-moderador', alvo, '');
+  res.status(201).json(situacaoDoSistema());
+}));
+app.delete('/admin/moderadores/:alvo', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const alvo = idPessoa(req.params.alvo);
+  if (!adminExtra.tirarModerador(alvo)) throw new ErroRegra(404, 'Essa pessoa não é moderadora.');
+  auditar(usuario, 'tirar-moderador', alvo, '');
+  res.json(situacaoDoSistema());
 }));
 
 // ---- Qualidade da transmissão (chaves) ----
@@ -1224,7 +2144,7 @@ app.delete('/admin/qualidade/:alvo', rota((req, res, usuario) => {
 }));
 
 app.get('/admin/historico', rota((req, res, usuario) => {
-  exigirAdmin(usuario);
+  exigirEquipe(usuario);
   res.json({ historico: moderacao.historico(200) });
 }));
 
@@ -1256,9 +2176,10 @@ app.use('/painel', criarPainel({
   nomeConhecido,
   presencaAgora,
   acessoRestrito: ACESSO_RESTRITO, exigirAceite: EXIGIR_ACEITE, versaoTermos: VERSAO_TERMOS,
-  versaoMinima: APP_VERSAO_MINIMA, maxPorSala: MAX_POR_SALA,
+  versaoMinima: () => versaoMinimaAtual(), maxPorSala: () => maxPorSalaAtual(),
   pastaDados: path.dirname(ARQUIVO_DADOS),
   pastaBackups: String(process.env.BACKUP_DIR || '').trim() || null,
+  imagens: () => imagensDoChat.situacao(),
 }));
 
 // Uma foto por minuto pro painel: quem está com o app aberto, quantos estão em chamada e
@@ -1303,15 +2224,17 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 });
 
 module.exports = {
-  app, repo, sessoes, conversas, amigos, acesso, moderacao, chaves, metricas, downloads,
+  app, repo, sessoes, conversas, amigos, acesso, chamadas, moderacao, chaves, metricas, downloads, adminExtra,
   _trocarRoomService: (novo) => { roomService = novo; },
   _trocarBuscaDiscord: (nova) => { buscarNoDiscord = nova; },
+  notificacoes,
+  _trocarEnviadorNotificacoes: (novo) => { enviadorFcm = novo; },
   _fotografar: fotografar,
 };
 
 // Ao desligar (docker stop / reiniciar), grava na hora o que ainda estava esperando pra ir pro disco.
 function gravarTudoEsair() {
-  try { conversas.gravarAgora(); amigos.gravarAgora(); metricas.gravarAgora(); } catch (e) { console.error(e); }
+  try { conversas.gravarAgora(); amigos.gravarAgora(); metricas.gravarAgora(); estatisticas.gravarAgora(); } catch (e) { console.error(e); }
   process.exit(0);
 }
 

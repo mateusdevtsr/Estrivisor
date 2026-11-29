@@ -371,4 +371,4 @@ window.electronAPI = {
   }
 };
 
-iniciarTelaCelular({ App });
+iniciarTelaCelular({ App, VozCelular });

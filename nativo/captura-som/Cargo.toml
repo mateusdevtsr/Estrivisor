@@ -33,6 +33,7 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Threading",
   "Win32_System_Variant",
   "Win32_Security",
+  "Win32_UI_WindowsAndMessaging", # Estrivisor: processoDaJanela (qual programa é dono de uma janela)
 ] }
 
 [build-dependencies]

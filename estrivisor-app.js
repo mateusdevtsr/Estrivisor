@@ -49,6 +49,7 @@ function urlAvatarSegura(url) {
 // Mostra o avatar (foto do Discord, ou a inicial do nome sobre uma cor).
 // Fotos que não abriram (a pessoa trocou a foto no Discord e o link antigo morreu): mostra a inicial.
 const avataresQuebrados = new Set();
+const avataresBons = new Set(); // já abriram uma vez: não precisa testar de novo (a lista redesenha a cada fala)
 function aplicarAvatar(el, identidade, nome, avatarUrl) {
     if (!el) return;
     let url = urlAvatarSegura(avatarUrl);
@@ -59,7 +60,9 @@ function aplicarAvatar(el, identidade, nome, avatarUrl) {
         el.style.backgroundImage = `url("${url}")`;
         el.style.backgroundSize = 'cover';
         el.style.backgroundPosition = 'center';
+        if (avataresBons.has(url)) return;
         const teste = new Image();
+        teste.onload = () => { if (avataresBons.size > 2000) avataresBons.clear(); avataresBons.add(url); };
         teste.onerror = () => {
             avataresQuebrados.add(url);
             if (el.style.backgroundImage.includes(url)) { el.style.backgroundImage = 'none'; el.textContent = (nome || '?').charAt(0).toUpperCase(); }
@@ -396,7 +399,9 @@ const PERFIS_QUALIDADE = {
     economia:    { resolution: { width: 854,  height: 480 },  maxFramerate: 15, maxBitrate: 700_000,   simulcast: false },
 };
 
-// Volumes que a pessoa escolheu (0–100%) ficam guardados por identidade, pra voltarem no próximo uso.
+// Volumes que a pessoa escolheu (0–200%) ficam guardados por identidade, pra voltarem no próximo uso.
+// Acima de 100% o som passa por um reforço (Web Audio), porque o volume de um elemento de áudio para em 100%.
+const VOLUME_MAXIMO = 200;
 const CHAVE_VOLUMES = 'estrivisor_volumes';
 let volumesSalvos = null;
 function lerVolumesSalvos() {
@@ -405,15 +410,15 @@ function lerVolumesSalvos() {
     try {
         const bruto = JSON.parse(localStorage.getItem(CHAVE_VOLUMES) || '{}');
         Object.entries(bruto || {}).slice(0, 200).forEach(([id, v]) => {
-            const ok = (n) => Number.isFinite(n) && n >= 0 && n <= 100;
-            if (v && typeof v === 'object') volumesSalvos[id] = { microfone: ok(v.microfone) ? v.microfone : 100, compartilhamento: ok(v.compartilhamento) ? v.compartilhamento : 100 };
+            const ok = (n) => Number.isFinite(n) && n >= 0 && n <= VOLUME_MAXIMO;
+            if (v && typeof v === 'object') volumesSalvos[id] = { microfone: ok(v.microfone) ? v.microfone : 100, compartilhamento: ok(v.compartilhamento) ? v.compartilhamento : 100, musica: ok(v.musica) ? v.musica : 100 };
         });
     } catch (e) { /* dado corrompido: começa do zero */ }
     return volumesSalvos;
 }
 function salvarVolumes() {
     const saida = {};
-    volumesPorIdentidade.forEach((v, id) => { if (v.microfone !== 100 || v.compartilhamento !== 100) saida[id] = { microfone: v.microfone, compartilhamento: v.compartilhamento }; });
+    volumesPorIdentidade.forEach((v, id) => { if (v.microfone !== 100 || v.compartilhamento !== 100 || v.musica !== 100) saida[id] = { microfone: v.microfone, compartilhamento: v.compartilhamento, musica: v.musica }; });
     volumesSalvos = saida;
     try { localStorage.setItem(CHAVE_VOLUMES, JSON.stringify(saida)); } catch (e) {}
 }
@@ -421,9 +426,9 @@ function salvarVolumes() {
 function garantirEntradaAudio(identity) {
     if (!volumesPorIdentidade.has(identity)) {
         const salvo = lerVolumesSalvos()[identity];
-        volumesPorIdentidade.set(identity, salvo ? { ...salvo } : { microfone: 100, compartilhamento: 100 });
+        volumesPorIdentidade.set(identity, salvo ? { musica: 100, ...salvo } : { microfone: 100, compartilhamento: 100, musica: 100 });
     }
-    if (!elementosAudioPorIdentidade.has(identity)) elementosAudioPorIdentidade.set(identity, { microfone: new Set(), compartilhamento: new Set() });
+    if (!elementosAudioPorIdentidade.has(identity)) elementosAudioPorIdentidade.set(identity, { microfone: new Set(), compartilhamento: new Set(), musica: new Set() });
 }
 
 function mapearQualidade(q) {
@@ -1511,7 +1516,7 @@ function registrarEventosDaVoz(sala) {
             avisarQueEstouVendo('entrou', participante.identity, track.source === LivekitClient.Track.Source.ScreenShare ? 'tela' : 'camera');
         } else if (track.kind === 'audio') {
             const el = track.attach();
-            const tipo = track.source === LivekitClient.Track.Source.Microphone ? 'microfone' : 'compartilhamento';
+            const tipo = tipoDeAudio(track, publication);
             garantirEntradaAudio(participante.identity);
             elementosAudioPorIdentidade.get(participante.identity)[tipo].add(el);
             aplicarAudioDePessoa(participante.identity);
@@ -1548,9 +1553,13 @@ function registrarEventosDaVoz(sala) {
         if (!atual()) return;
         const src = LivekitClient.Track && LivekitClient.Track.Source;
         if (pub && src && pub.source === src.ScreenShare && participante && participante !== sala.localParticipant && Date.now() - entradaNaVozEm >= 3000) tocarSomApp('transmissao');
+        if (pub && pub.trackName === NOME_FAIXA_MUSICA && participante && participante !== sala.localParticipant) {
+            if (Date.now() - entradaNaVozEm >= 3000) mostrarNotificacao(`🎵 ${participante.name || 'Alguém'} começou a transmitir som na chamada.`, 'info');
+            atualizarSubMembrosVoz();
+        }
         atualizarListaMembros();
     });
-    sala.on(E.TrackUnpublished, () => { if (atual()) atualizarListaMembros(); });
+    sala.on(E.TrackUnpublished, (pub) => { if (!atual()) return; atualizarListaMembros(); if (pub && pub.trackName === NOME_FAIXA_MUSICA) atualizarSubMembrosVoz(); });
 
     // Sem conferir "atual()": a limpeza dos elementos de áudio/vídeo tem que acontecer sempre.
     sala.on(E.TrackUnsubscribed, (track, publication, participante) => {
@@ -1562,9 +1571,10 @@ function registrarEventosDaVoz(sala) {
             }
         }
         if (track.kind === 'audio') {
-            const tipo = track.source === LivekitClient.Track.Source.Microphone ? 'microfone' : 'compartilhamento';
+            const tipo = tipoDeAudio(track, publication);
             const entrada = elementosAudioPorIdentidade.get(participante.identity);
             if (entrada) removidos.forEach(el => entrada[tipo].delete(el));
+            removidos.forEach((el) => desfazerReforco(el));
         }
         atualizarListaMembros();
     });
@@ -1715,6 +1725,7 @@ function avisarPlataformaVoz(conectado) {
 
 async function sairCanalVoz() {
     if (!roomVoz && !canalVozAtual) return;
+    pararSomCanal('musica'); pararSomCanal('tela');
     if (canalVozAtual && canalVozAtual.chamada) {
         api('POST', `/chamadas/${encodeURIComponent(canalVozAtual.chamada.id)}/encerrar`, {}).catch(() => {});
         if (ligacaoAtiva && ligacaoAtiva.id === canalVozAtual.chamada.id) ligacaoAtiva = null;
@@ -1738,7 +1749,8 @@ async function sairCanalVoz() {
     souAnfitriaoVoz = false;
     microfoneAtivo = false;
     identidadesFalando = new Set();
-    elementosAudioPorIdentidade.forEach((entrada) => { entrada.microfone.clear(); entrada.compartilhamento.clear(); });
+    elementosAudioPorIdentidade.forEach((entrada) => { entrada.microfone.clear(); entrada.compartilhamento.clear(); entrada.musica.clear(); });
+    [...reforcos.keys()].forEach((el) => desfazerReforco(el)); // saiu da chamada: desliga o reforço acima de 100%
     atualizarBotaoMicrofone(); // fora da chamada: o botão volta a ficar apagado
     // Ao sair da voz a transmissão também acabou — volta os botões ao normal.
     marcarTransmissao(false);
@@ -1924,7 +1936,7 @@ document.getElementById('select-qualidade').addEventListener('change', () => {
     salvarPreferenciasVideo();
 });
 document.getElementById('custom-simulcast').addEventListener('change', salvarPreferenciasVideo);
-document.getElementById('check-som-sistema').addEventListener('change', salvarPreferenciasVideo);
+document.getElementById('select-som-tela').addEventListener('change', salvarPreferenciasVideo);
 
 // ---------- Níveis de qualidade: cadeados e chaves ----------
 // Padrão: 720p30 pra todo mundo (economiza banda e processamento). Qualidades maiores têm cadeado 🔒
@@ -2159,7 +2171,11 @@ async function iniciarTransmissao() {
     // (antes, nesse caso, o app transmitia a tela inteira sem avisar).
     await listarJanelasDoSistema();
     if (select.value !== fonteId) throw new Error('Essa janela não está mais aberta. Escolha de novo na lista.');
-    const comSom = document.getElementById('check-som-sistema').checked;
+    // Som da transmissão: "só o programa da janela" / "PC sem o Estrivisor" (pelo módulo de captura) ou nenhum.
+    // Sem o módulo (Windows antigo), volta pro jeito antigo: o som do PC inteiro pelo Chromium.
+    const modoSom = document.getElementById('select-som-tela').value;
+    const somPeloModulo = modoSom !== 'nenhum' && await temSomNativo();
+    const comSom = modoSom !== 'nenhum' && !somPeloModulo;
     await window.electronAPI.definirFonte(fonteId, comSom);
     await atualizarQualidade(); // confere no servidor o que esta conta pode enviar
     const perfil = lerPerfilQualidade();
@@ -2190,6 +2206,12 @@ async function iniciarTransmissao() {
         }
     );
     document.getElementById('select-codec').disabled = true; // o codec não muda no meio da transmissão
+    if (somPeloModulo) {
+        try {
+            const r = await iniciarSom('tela', { fonte: modoSom === 'programa' && fonteId.startsWith('window:') ? 'janela' : 'pc' });
+            if (modoSom === 'programa' && fonteId.startsWith('window:') && !r.programa) mostrarNotificacao('Não achei o programa dessa janela: o som vai do computador inteiro (sem o Estrivisor).', 'info');
+        } catch (e) { if (!e.trocado) mostrarNotificacao('A transmissão começou, mas sem som: ' + e.message); }
+    }
 
     fonteTransmitida = { id: fonteId, nome: nomesDasFontes.get(fonteId) || '' };
 
@@ -2219,6 +2241,7 @@ async function pararTransmissao() {
 
 // Tira o quadro da sua transmissão e o diagnóstico (a parte "técnica" de parar).
 function limparEstadoTransmissao() {
+    pararSomCanal('tela'); // o som da transmissão acaba junto
     document.getElementById('select-codec').disabled = false;
     fonteTransmitida = null;
     pararDiagnostico();
@@ -2227,9 +2250,195 @@ function limparEstadoTransmissao() {
 }
 
 // Botões e status de "transmitindo" — o único lugar que mexe neles.
+// ---------- 🎵 Transmitir som (o som de UM programa, ou do PC sem o Estrivisor) ----------
+// A captura é feita pelo módulo nativo (main.js). O som chega aqui por um canal próprio (MessagePort),
+// passa pelo "tocador" (tocador-som.js, no AudioWorklet), pelo volume automático e pelo volume,
+// e vira uma faixa da chamada: estéreo, 128 kbps, sem os filtros de voz.
+const NOME_FAIXA_MUSICA = 'estrivisor-musica';
+const NOME_FAIXA_SOM_TELA = 'estrivisor-som-tela';
+const CHAVE_SOM = 'estrivisor_som_musica';
+let prefsSom = { volume: 100, auto: true };
+try { const p = JSON.parse(localStorage.getItem(CHAVE_SOM) || 'null'); if (p && typeof p === 'object') prefsSom = { volume: [50, 75, 100, 125, 150, 200].includes(p.volume) ? p.volume : 100, auto: p.auto !== false }; } catch (e) { /* padrão */ }
+function salvarPrefsSom() { try { localStorage.setItem(CHAVE_SOM, JSON.stringify(prefsSom)); } catch (e) {} }
+
+function tipoDeAudio(track, publication) {
+    if (track.source === LivekitClient.Track.Source.Microphone) return 'microfone';
+    const nome = (publication && publication.trackName) || track.name || '';
+    return nome === NOME_FAIXA_MUSICA ? 'musica' : 'compartilhamento';
+}
+function pessoaTransmiteMusica(identity) {
+    if (!vozConectada()) return false;
+    const p = identity === obterIdentidadeUsuario() ? roomVoz.localParticipant : roomVoz.remoteParticipants.get(identity);
+    return Boolean(p) && [...p.audioTrackPublications.values()].some((pub) => pub.trackName === NOME_FAIXA_MUSICA);
+}
+
+let somNativo = null;
+async function temSomNativo() {
+    if (somNativo === null) {
+        try { somNativo = Boolean(window.electronAPI && typeof window.electronAPI.somDisponivel === 'function' && await window.electronAPI.somDisponivel()); }
+        catch (e) { somNativo = false; }
+    }
+    return somNativo;
+}
+// A porta do som chega pelo preload (window.postMessage com um nome fixo).
+const esperandoPortaSom = new Map(); // canal -> função que recebe a porta
+window.addEventListener('message', (e) => {
+    if (e.source !== window || !e.data || e.data.tipo !== 'estrivisor-som-porta' || !e.ports || !e.ports[0]) return;
+    const canal = e.data.canal === 'tela' ? 'tela' : 'musica';
+    const recebe = esperandoPortaSom.get(canal);
+    if (recebe) { esperandoPortaSom.delete(canal); recebe(e.ports[0]); }
+    else { try { e.ports[0].close(); } catch (x) { /* ninguém esperando */ } }
+});
+
+const somAtivo = new Map(); // canal -> { ctx, no, comp, ganho, faixa, nome }
+function aplicarPrefsSom() {
+    const s = somAtivo.get('musica');
+    if (!s) return;
+    const t = s.ctx.currentTime;
+    // Volume automático: comprime os picos e sobe um pouco o resto (músicas altas e baixas ficam parecidas).
+    s.comp.threshold.setValueAtTime(prefsSom.auto ? -24 : 0, t);
+    s.comp.ratio.setValueAtTime(prefsSom.auto ? 3 : 1, t);
+    s.ganho.gain.setTargetAtTime((prefsSom.volume / 100) * (prefsSom.auto ? 1.4 : 1), t, 0.05);
+}
+const trocadoSom = () => Object.assign(new Error('Trocado por um pedido mais novo.'), { trocado: true });
+const tentativaSom = { musica: 0, tela: 0 }; // pedido mais novo de cada canal (clique duplo, troca rápida de programa)
+async function iniciarSom(canal, pedido) {
+    if (!vozConectada()) throw new Error('Entre num canal de voz primeiro.');
+    if (!(await temSomNativo())) throw new Error('A captura de som por programa não está disponível neste PC.');
+    const minha = ++tentativaSom[canal];
+    const antigo = () => minha !== tentativaSom[canal];
+    await pararSomCanal(canal, false);
+    if (antigo()) throw trocadoSom();
+    let recebe = null;
+    const chegou = new Promise((ok, falha) => {
+        recebe = ok;
+        esperandoPortaSom.set(canal, ok);
+        setTimeout(() => { if (esperandoPortaSom.get(canal) === ok) { esperandoPortaSom.delete(canal); falha(new Error('O som não chegou do Windows.')); } }, 4000);
+    });
+    chegou.catch(() => {}); // o erro é tratado abaixo
+    const r = await window.electronAPI.somIniciar({ canal, ...pedido });
+    if (!r || !r.ok) { if (esperandoPortaSom.get(canal) === recebe) esperandoPortaSom.delete(canal); throw new Error((r && r.erro) || 'Não consegui capturar o som.'); }
+    let ctx = null;
+    try {
+        const porta = await chegou;
+        if (antigo()) { try { porta.close(); } catch (x) { /* nada */ } throw trocadoSom(); }
+        if (!vozConectada()) throw new Error('Você saiu da chamada.');
+        ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+        await ctx.audioWorklet.addModule('tocador-som.js');
+        const no = new AudioWorkletNode(ctx, 'tocador-som', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+        no.port.postMessage({ tipo: 'porta' }, [porta]);
+        const comp = ctx.createDynamicsCompressor();
+        comp.knee.value = 12; comp.attack.value = 0.005; comp.release.value = 0.25;
+        comp.threshold.value = 0; comp.ratio.value = 1;
+        const ganho = ctx.createGain();
+        const destino = ctx.createMediaStreamDestination();
+        destino.channelCount = 2;
+        no.connect(comp); comp.connect(ganho); ganho.connect(destino);
+        if (ctx.state === 'suspended') await ctx.resume();
+        const faixa = destino.stream.getAudioTracks()[0];
+        const fonte = canal === 'tela' ? LivekitClient.Track.Source.ScreenShareAudio : LivekitClient.Track.Source.Unknown;
+        await roomVoz.localParticipant.publishTrack(faixa, {
+            name: canal === 'tela' ? NOME_FAIXA_SOM_TELA : NOME_FAIXA_MUSICA,
+            source: fonte,
+            dtx: false, red: false, forceStereo: true,
+            audioPreset: { maxBitrate: 128000 }
+        });
+        if (antigo()) { // outro pedido começou enquanto publicava: este sai sem mexer no novo
+            try { await roomVoz.localParticipant.unpublishTrack(faixa, true); } catch (x) { /* já saiu */ }
+            throw trocadoSom();
+        }
+        somAtivo.set(canal, { ctx, no, comp, ganho, faixa, nome: r.nome });
+        if (canal === 'musica') aplicarPrefsSom();
+    } catch (e) {
+        if (ctx) ctx.close().catch(() => {});
+        if (!antigo()) window.electronAPI.somParar(canal).catch(() => {}); // só para a captura se ela ainda é deste pedido
+        throw e;
+    }
+    atualizarIndicadorSom();
+    atualizarSubMembrosVoz();
+    return r;
+}
+async function pararSomCanal(canal, avisarSistema = true) {
+    const s = somAtivo.get(canal);
+    somAtivo.delete(canal);
+    if (avisarSistema) tentativaSom[canal]++; // parou (clique, saiu da chamada): um início que estava a caminho desiste
+    if (avisarSistema && window.electronAPI && typeof window.electronAPI.somParar === 'function') window.electronAPI.somParar(canal).catch(() => {});
+    if (!s) return;
+    try { s.no.port.postMessage({ tipo: 'parar' }); } catch (e) { /* já parou */ }
+    try { if (roomVoz) await roomVoz.localParticipant.unpublishTrack(s.faixa, true); } catch (e) { /* já saiu */ }
+    try { s.faixa.stop(); } catch (e) { /* já parou */ }
+    try { await s.ctx.close(); } catch (e) { /* já fechou */ }
+    atualizarIndicadorSom();
+    atualizarSubMembrosVoz();
+}
+function atualizarIndicadorSom() {
+    const b = document.getElementById('btn-som-rodape');
+    const s = somAtivo.get('musica');
+    b.classList.toggle('ativo', Boolean(s));
+    b.title = s ? `Transmitindo o som de ${s.nome} (clique pra parar ou mudar)` : 'Transmitir o som de um programa (música, vídeo) pra chamada';
+}
+if (window.electronAPI && typeof window.electronAPI.aoSomParou === 'function') {
+    window.electronAPI.aoSomParou(({ canal, motivo }) => { pararSomCanal(canal, false); if (motivo) mostrarNotificacao('🎵 ' + motivo, 'info'); });
+}
+const ICONES_PROGRAMA = { msedge: '🌐', chrome: '🌐', firefox: '🦊', opera: '🌐', brave: '🦁', vivaldi: '🌐', spotify: '🟢', vlc: '🔶' };
+async function comecarMusica(pedido) {
+    try {
+        const r = await iniciarSom('musica', pedido);
+        mostrarNotificacao(`🎵 Transmitindo o som de ${r.nome} pra chamada.` + (/^(msedge|chrome|firefox|opera|brave|vivaldi)$/i.test(r.nome) ? ' Tudo que tocar nesse navegador vai junto (todas as abas).' : ''), 'info');
+    } catch (e) { if (!e.trocado) mostrarNotificacao('Não consegui transmitir o som: ' + e.message); }
+}
+async function abrirMenuSom(x, y) {
+    if (!vozConectada()) return mostrarNotificacao('Entre num canal de voz pra transmitir som.');
+    if (!(await temSomNativo())) return mostrarNotificacao('Transmitir o som de um programa precisa do Windows 10 (versão 2004 ou mais nova, atualizado) ou do Windows 11.');
+    let programas = [];
+    if (!somAtivo.has('musica')) {
+        try { programas = await window.electronAPI.somProgramas(); } catch (e) { programas = []; }
+        if (!Array.isArray(programas)) programas = [];
+    }
+    abrirMenu(x, y, () => {
+        const itens = [];
+        const a = somAtivo.get('musica');
+        if (a) {
+            itens.push({ titulo: '🎵 Transmitindo o som de ' + a.nome });
+            itens.push({ id: 'parar', rotulo: '⏹ Parar de transmitir o som', perigo: true, acao: () => pararSomCanal('musica') });
+        } else {
+            itens.push({ titulo: 'Transmitir o som de:' });
+            programas.forEach((p) => {
+                const nome = String(p.nome || '').slice(0, 40), titulo = String(p.titulo || '').slice(0, 50);
+                itens.push({ id: 'p-' + p.id, rotulo: `${ICONES_PROGRAMA[nome.toLowerCase()] || '🪟'} ${nome}${titulo ? ' — ' + titulo : ''}`, acao: () => comecarMusica({ fonte: 'programa', id: String(p.id) }) });
+            });
+            if (!programas.length) itens.push({ id: 'nada', rotulo: 'Nenhum programa com janela aberta', desabilitado: true, acao: () => {} });
+            itens.push({ separador: true });
+            itens.push({ id: 'pc', rotulo: '🖥️ Todo o computador (sem o Estrivisor)', acao: () => comecarMusica({ fonte: 'pc' }) });
+        }
+        itens.push({ separador: true });
+        itens.push({ id: 'volume', rotulo: `🔉 Volume da música: ${prefsSom.volume}%`, submenu: () => [50, 75, 100, 125, 150, 200].map((v) => ({ rotulo: `${v}%`, marcado: prefsSom.volume === v, acao: () => { prefsSom.volume = v; salvarPrefsSom(); aplicarPrefsSom(); } })) });
+        itens.push({ id: 'auto', rotulo: 'Volume automático (iguala músicas altas e baixas)', chave: prefsSom.auto, mantemAberto: true, acao: () => { prefsSom.auto = !prefsSom.auto; salvarPrefsSom(); aplicarPrefsSom(); } });
+        return { cabecalho: '🎵 Transmitir som', itens };
+    });
+}
+document.getElementById('btn-som-rodape').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); abrirMenuSom(r.left, r.top); });
+// Sem o módulo (celular, Windows antigo): esconde o botão e deixa só "som do computador" na transmissão.
+temSomNativo().then((ok) => {
+    document.getElementById('btn-som-rodape').style.display = ok ? '' : 'none';
+    const sel = document.getElementById('select-som-tela');
+    const opProg = sel.querySelector('option[value="programa"]'), opPc = sel.querySelector('option[value="pc"]');
+    if (!ok) {
+        if (opProg) opProg.remove();
+        if (opPc) opPc.textContent = '🔊 Som do computador';
+        if (!sel.value) sel.value = 'pc';
+    }
+});
+
 // ---------- Prévia da transmissão (uma "foto" pequena pra quem olha o seu nome na lista) ----------
 let timerPrevia = null;
+let enviandoPrevia = false; // uma de cada vez (rede lenta: não empilha uma a cada 10 s)
 async function enviarPreviaDaTela() {
+    if (enviandoPrevia) return;
+    enviandoPrevia = true;
+    try { await fazerPreviaDaTela(); } finally { enviandoPrevia = false; }
+}
+async function fazerPreviaDaTela() {
     if (!transmitindoAgora || !vozConectada() || !servidorAtual.id || (canalVozAtual && canalVozAtual.chamada)) return;
     const pub = roomVoz.localParticipant.getTrackPublication(LivekitClient.Track.Source.ScreenShare);
     const mst = pub && pub.videoTrack && pub.videoTrack.mediaStreamTrack;
@@ -2237,8 +2446,10 @@ async function enviarPreviaDaTela() {
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([mst]);
     try {
-        await v.play();
-        await new Promise((ok) => (v.readyState >= 2 && v.videoWidth ? ok() : v.addEventListener('loadeddata', ok, { once: true })));
+        // Sem imagem em 3 s (janela minimizada, vídeo travado): desiste desta vez em vez de ficar esperando pra sempre.
+        const limite = (p) => Promise.race([p, new Promise((_, falha) => setTimeout(() => falha(new Error('sem imagem')), 3000))]);
+        await limite(v.play());
+        await limite(new Promise((ok) => (v.readyState >= 2 && v.videoWidth ? ok() : v.addEventListener('loadeddata', ok, { once: true }))));
         // 640 de largura (nítida no perfil); se a imagem ficar pesada demais, manda uma menor.
         let base64 = '';
         for (const [largura, qualidade] of [[640, 0.62], [480, 0.5], [320, 0.5]]) {
@@ -2402,8 +2613,8 @@ function aplicarAudioDePessoa(identity) {
     const volumes = volumesPorIdentidade.get(identity);
     const mudo = surdoAtivo || silenciadosPorIdentidade.has(identity);
     const telaEscondida = telaDePessoaEscondida(identity); // você escondeu a transmissão dela: o som dela também some
-    ['microfone', 'compartilhamento'].forEach((tipo) => {
-        entrada[tipo].forEach((el) => { el.volume = ganhoDoVolume(volumes[tipo]); el.muted = mudo || (tipo === 'compartilhamento' && telaEscondida); });
+    ['microfone', 'compartilhamento', 'musica'].forEach((tipo) => {
+        entrada[tipo].forEach((el) => aplicarVolumeNoElemento(el, volumes[tipo], mudo || (tipo === 'compartilhamento' && telaEscondida)));
     });
 }
 
@@ -2412,7 +2623,7 @@ function retomarAudioDe(identity) {
     const entrada = elementosAudioPorIdentidade.get(identity);
     if (!entrada) return;
     aplicarAudioDePessoa(identity);
-    ['microfone', 'compartilhamento'].forEach((tipo) => entrada[tipo].forEach((el) => { if (el.paused) el.play().catch(() => {}); }));
+    ['microfone', 'compartilhamento', 'musica'].forEach((tipo) => entrada[tipo].forEach((el) => { if (el.paused) el.play().catch(() => {}); }));
 }
 // "Não estou ouvindo fulano": cancela e refaz a assinatura do áudio de todo mundo, sem sair da chamada.
 async function refazerAudioDosOutros() {
@@ -2450,20 +2661,79 @@ function alternarSilencioDe(identity) {
     return silenciadosPorIdentidade.has(identity);
 }
 
-// O número mostrado (0–100%) é a posição do controle; o volume real segue uma curva (ao quadrado),
+// O número mostrado (0–200%) é a posição do controle. Até 100% o volume real segue uma curva (ao quadrado),
 // que dá passos mais finos nos volumes baixos, onde o ouvido mais percebe a diferença.
-// 100% continua sendo o volume original e 0% é mudo.
+// 100% é o volume original, 0% é mudo e 200% é o dobro (+6 dB, como o "200%" do Discord).
 function ganhoDoVolume(porcento) {
-    const p = Math.min(100, Math.max(0, Number(porcento) || 0)) / 100;
-    return p * p;
+    const p = Math.min(VOLUME_MAXIMO, Math.max(0, Number(porcento) || 0)) / 100;
+    return p <= 1 ? p * p : p;
 }
 
-// Muda o volume (inteiro de 0 a 100) de "microfone" (voz) ou "compartilhamento" (som da tela) de
+// ---------- Reforço acima de 100% ----------
+// O elemento de áudio continua ligado (mudo) só pra o Chromium entregar o som da chamada ao Web Audio;
+// o som sai pelo reforço: fonte -> ganho -> limitador (segura os picos, sem estourar) -> saída escolhida.
+let contextoReforco = null, limitadorReforco = null;
+const reforcos = new Map(); // elemento -> { fonte, ganho, stream }
+function pegarContextoReforco() {
+    if (!contextoReforco || contextoReforco.state === 'closed') {
+        contextoReforco = new AudioContext({ latencyHint: 'interactive' });
+        limitadorReforco = contextoReforco.createDynamicsCompressor();
+        limitadorReforco.threshold.value = -3; limitadorReforco.knee.value = 3; limitadorReforco.ratio.value = 20;
+        limitadorReforco.attack.value = 0.002; limitadorReforco.release.value = 0.1;
+        limitadorReforco.connect(contextoReforco.destination);
+        trocarSaidaDoReforco();
+    }
+    if (contextoReforco.state === 'suspended') contextoReforco.resume().catch(() => {});
+    return contextoReforco;
+}
+function trocarSaidaDoReforco() {
+    if (!contextoReforco || typeof contextoReforco.setSinkId !== 'function') return;
+    contextoReforco.setSinkId(prefsAudio.saidaId || '').catch(() => {});
+}
+function desfazerReforco(el) {
+    const r = reforcos.get(el);
+    if (!r) return;
+    reforcos.delete(el);
+    try { r.fonte.disconnect(); r.ganho.disconnect(); } catch (e) { /* já saiu */ }
+    if (!reforcos.size && contextoReforco) { contextoReforco.close().catch(() => {}); contextoReforco = null; limitadorReforco = null; }
+}
+function aplicarVolumeNoElemento(el, porcento, mudo) {
+    const ganho = ganhoDoVolume(porcento);
+    const stream = el.srcObject;
+    const temSom = stream && typeof stream.getAudioTracks === 'function' && stream.getAudioTracks().length > 0;
+    if (mudo || ganho <= 1 || !temSom) {
+        desfazerReforco(el);
+        el.volume = Math.min(1, ganho);
+        el.muted = mudo;
+        return;
+    }
+    let r = reforcos.get(el);
+    try {
+        if (!r || r.stream !== stream) {
+            desfazerReforco(el);
+            const ctx = pegarContextoReforco();
+            const fonte = ctx.createMediaStreamSource(stream);
+            const no = ctx.createGain();
+            fonte.connect(no); no.connect(limitadorReforco);
+            r = { fonte, ganho: no, stream };
+            reforcos.set(el, r);
+        }
+        r.ganho.gain.setTargetAtTime(ganho, r.ganho.context.currentTime, 0.03);
+        el.volume = 1;
+        el.muted = true; // o som sai pelo reforço (sem isso, tocaria duas vezes)
+    } catch (e) {
+        // Sem Web Audio: fica no máximo normal (100%).
+        desfazerReforco(el);
+        el.volume = 1; el.muted = false;
+    }
+}
+
+// Muda o volume (inteiro de 0 a 200) de "microfone" (voz), "compartilhamento" (som da tela) ou "musica" de
 // uma pessoa, aplica na hora, guarda e atualiza todos os controles que mostram esse volume.
 function definirVolume(identity, tipo, valor) {
     let n = Math.round(Number(valor));
     if (!Number.isFinite(n)) return null;
-    n = Math.min(100, Math.max(0, n));
+    n = Math.min(VOLUME_MAXIMO, Math.max(0, n));
     garantirEntradaAudio(identity);
     volumesPorIdentidade.get(identity)[tipo] = n;
     aplicarAudioDePessoa(identity);
@@ -2838,15 +3108,15 @@ function criarControleVolume(identity, tipo, { rotulo = '', compacto = false } =
         return b;
     };
     const slider = document.createElement('input');
-    slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.step = '1';
+    slider.type = 'range'; slider.min = '0'; slider.max = String(VOLUME_MAXIMO); slider.step = '1';
     slider.value = String(atual);
     slider.className = 'slider-volume';
-    slider.title = 'Arraste, use a rodinha do mouse ou as setas. Clique duplo: 100%';
+    slider.title = `Arraste, use a rodinha do mouse ou as setas (até ${VOLUME_MAXIMO}%). Clique duplo: 100%`;
     const campo = document.createElement('input');
-    campo.type = 'number'; campo.min = '0'; campo.max = '100'; campo.step = '1';
+    campo.type = 'number'; campo.min = '0'; campo.max = String(VOLUME_MAXIMO); campo.step = '1';
     campo.value = String(atual);
     campo.className = 'campo-volume';
-    campo.title = 'Digite um volume de 0 a 100';
+    campo.title = `Digite um volume de 0 a ${VOLUME_MAXIMO} (acima de 100 = mais alto que o original)`;
     const pct = document.createElement('span');
     pct.className = 'pct-volume';
     pct.textContent = '%';
@@ -3111,18 +3381,25 @@ function abrirMenuContexto(identity, nome, ehVoce, x, y, estaTransmitindo) {
         const silenciado = silenciadosPorIdentidade.has(identity);
         const itens = [
             { id: 'silenciar', rotulo: silenciado ? '🔈 Voltar a ouvir esta pessoa' : '🔇 Silenciar (só pra você)', dica: 'Só você deixa de ouvir esta pessoa.', mantemAberto: true, acao: () => alternarSilencioDe(identity) },
-            { id: 'aumentar', rotulo: vol.microfone >= 100 ? '🔊 Voz: já está no máximo' : '🔊 Aumentar a voz (+5%)', desabilitado: vol.microfone >= 100, mantemAberto: true, acao: () => ajustarVolumeDaVoz(identity, 5) },
+            { id: 'aumentar', rotulo: vol.microfone >= VOLUME_MAXIMO ? `🔊 Voz: já está no máximo (${VOLUME_MAXIMO}%)` : `🔊 Aumentar a voz (+5%) · agora ${vol.microfone}%`, desabilitado: vol.microfone >= VOLUME_MAXIMO, mantemAberto: true, acao: () => ajustarVolumeDaVoz(identity, 5) },
             { id: 'reduzir', rotulo: vol.microfone <= 0 ? '🔉 Voz: já está no mínimo' : '🔉 Diminuir a voz (−5%)', desabilitado: vol.microfone <= 0, mantemAberto: true, acao: () => ajustarVolumeDaVoz(identity, -5) },
         ];
         if (vol.microfone !== 100 || vol.compartilhamento !== 100) {
             itens.push({ id: 'normal', rotulo: '↩️ Voltar os volumes ao normal (100%)', mantemAberto: true, acao: () => { definirVolume(identity, 'microfone', 100); definirVolume(identity, 'compartilhamento', 100); } });
+        }
+        if (pessoaTransmiteMusica(identity)) {
+            itens.push({ separador: true });
+            itens.push({ id: 'musica-mais', rotulo: vol.musica >= VOLUME_MAXIMO ? '🎵 Música: no máximo' : `🎵 Aumentar a música (+10%) · agora ${vol.musica}%`, desabilitado: vol.musica >= VOLUME_MAXIMO, mantemAberto: true, acao: () => definirVolume(identity, 'musica', vol.musica + 10) });
+            itens.push({ id: 'musica-menos', rotulo: vol.musica <= 0 ? '🎵 Música: no mínimo' : '🎵 Diminuir a música (−10%)', desabilitado: vol.musica <= 0, mantemAberto: true, acao: () => definirVolume(identity, 'musica', vol.musica - 10) });
+            itens.push({ id: 'musica-mudo', rotulo: vol.musica === 0 ? '🔈 Voltar a ouvir a música' : '🔇 Não ouvir a música dessa pessoa', mantemAberto: true, acao: () => definirVolume(identity, 'musica', vol.musica === 0 ? 100 : 0) });
+            itens.push({ separador: true });
         }
         itens.push({ id: 'refazer', rotulo: '🔄 Som dessa pessoa estranho? Refazer', dica: 'Recarrega só o som dessa pessoa (baixo, alto demais, cortando), sem ninguém sair da chamada.', acao: () => refazerAudioDe(identity, nome) });
         // Transmissão dessa pessoa (tela).
         const tela = estaTransmitindo ? tileDaTransmissaoDe(identity) : null;
         if (estaTransmitindo) {
             itens.push({ separador: true });
-            itens.push({ id: 'som-tela-mais', rotulo: vol.compartilhamento >= 100 ? '🖥️ Som da transmissão: no máximo' : '🖥️ Aumentar o som da transmissão (+10%)', desabilitado: vol.compartilhamento >= 100, mantemAberto: true, acao: () => definirVolume(identity, 'compartilhamento', vol.compartilhamento + 10) });
+            itens.push({ id: 'som-tela-mais', rotulo: vol.compartilhamento >= VOLUME_MAXIMO ? '🖥️ Som da transmissão: no máximo' : `🖥️ Aumentar o som da transmissão (+10%) · agora ${vol.compartilhamento}%`, desabilitado: vol.compartilhamento >= VOLUME_MAXIMO, mantemAberto: true, acao: () => definirVolume(identity, 'compartilhamento', vol.compartilhamento + 10) });
             itens.push({ id: 'som-tela-menos', rotulo: vol.compartilhamento <= 0 ? '🖥️ Som da transmissão: no mínimo' : '🖥️ Diminuir o som da transmissão (−10%)', desabilitado: vol.compartilhamento <= 0, mantemAberto: true, acao: () => definirVolume(identity, 'compartilhamento', vol.compartilhamento - 10) });
             itens.push({ id: 'som-tela-mudo', rotulo: vol.compartilhamento === 0 ? '🔈 Voltar o som da transmissão' : '🔇 Tirar o som da transmissão', mantemAberto: true, acao: () => definirVolume(identity, 'compartilhamento', vol.compartilhamento === 0 ? 100 : 0) });
             if (tela) {
@@ -3194,6 +3471,7 @@ function abrirPainelAudio(identity, nome, ehVoce, x, y, estaTransmitindo, ancora
         garantirEntradaAudio(identity);
         painel.appendChild(criarSliderVolume(identity, nome, 'microfone', '🎤 Voz'));
         painel.appendChild(criarSliderVolume(identity, nome, 'compartilhamento', '🖥️ Som da transmissão'));
+        if (pessoaTransmiteMusica(identity)) painel.appendChild(criarSliderVolume(identity, nome, 'musica', '🎵 Música'));
 
         const btnSilenciar = document.createElement('button');
         const rotuloSilencio = () => silenciadosPorIdentidade.has(identity) ? '🔈 Reativar o som dessa pessoa' : '🔇 Silenciar essa pessoa (só pra você)';
@@ -4553,7 +4831,8 @@ function atualizarSubMembrosVoz() {
                 const ehVoce = p === roomVoz.localParticipant;
                 const transmitindo = [...p.videoTrackPublications.values()].some(pub => pub.source === LivekitClient.Track.Source.ScreenShare);
                 const micLigado = ehVoce ? microfoneAtivo : p.isMicrophoneEnabled === true;
-                div.innerHTML = `<span class="mini-avatar"></span><span class="sub-nome">${escaparHtml(nome)}</span>${micLigado ? '' : '<span class="sub-mudo" title="Microfone desligado">🔇</span>'}${transmitindo ? `<span class="selo-ao-vivo" data-previa-de="${escaparHtml(p.identity)}">Ao vivo</span>` : ''}`;
+                const comMusica = [...p.audioTrackPublications.values()].some((pub) => pub.trackName === NOME_FAIXA_MUSICA);
+                div.innerHTML = `<span class="mini-avatar"></span><span class="sub-nome">${escaparHtml(nome)}</span>${micLigado ? '' : '<span class="sub-mudo" title="Microfone desligado">🔇</span>'}${comMusica ? '<span class="selo-som" title="Transmitindo som (música)">🎵</span>' : ''}${transmitindo ? `<span class="selo-ao-vivo" data-previa-de="${escaparHtml(p.identity)}">Ao vivo</span>` : ''}`;
                 aplicarAvatar(div.querySelector('.mini-avatar'), p.identity, nome, avatarDoParticipante(p, ehVoce ? avatarUsuarioAtual : null));
                 // Clique: volume da pessoa (o que ficava na lista da direita). Botão direito: o menu completo.
                 div.addEventListener('click', (e) => abrirPainelAudio(p.identity, nome, ehVoce, e.clientX, e.clientY, transmitindo, div));
@@ -5607,7 +5886,7 @@ function salvarPreferenciasVideo() {
         qualidade: document.getElementById('select-qualidade').value,
         largura: c.largura, altura: c.altura, fps: c.fps, bitrate: c.bitrate,
         simulcast: document.getElementById('custom-simulcast').checked,
-        som: document.getElementById('check-som-sistema').checked,
+        somTela: document.getElementById('select-som-tela').value,
         tamanho: tamanhoVideo
     }));
 }
@@ -5622,7 +5901,8 @@ function carregarPreferenciasVideo() {
         document.getElementById('custom-fps').value = p.fps;
         document.getElementById('custom-bitrate').value = p.bitrate;
         document.getElementById('custom-simulcast').checked = p.simulcast === true;
-        document.getElementById('check-som-sistema').checked = p.som !== false;
+        const somTela = typeof p.somTela === 'string' ? p.somTela : (p.som === false ? 'nenhum' : 'programa');
+        document.getElementById('select-som-tela').value = ['programa', 'pc', 'nenhum'].includes(somTela) ? somTela : 'programa';
         if (p.tamanho && typeof p.tamanho === 'object') tamanhoVideo = { modo: p.tamanho.modo, pct: p.tamanho.pct };
     }
     // Passa tudo pelos mesmos limites de sempre (valores ausentes ou estranhos viram o padrão).
@@ -7039,7 +7319,7 @@ async function montarMicrofoneDeNovo() {
 async function aplicarMudancaDeAudio(saidaMudou, micMudou) {
     reaplicandoAudio++;
     try {
-        if (saidaMudou) await roomVoz.switchActiveDevice('audiooutput', prefsAudio.saidaId || 'default');
+        if (saidaMudou) { await roomVoz.switchActiveDevice('audiooutput', prefsAudio.saidaId || 'default'); trocarSaidaDoReforco(); }
         if (micMudou && microfoneAtivo) {
             let trilha = await montarMicrofoneDeNovo();
             // O Windows não aceitou as opções de primeira: tenta mais uma vez.
@@ -9136,7 +9416,9 @@ function mostrarPreviaFlutuante(alvo, usuario) {
                     const img = document.createElement('img'); img.alt = ''; img.src = d.imagem;
                     el.replaceChildren(img, selo(), legenda((nome ? nome + ' · ' : '') + 'prévia da transmissão'));
                 } catch (e) {
-                    if (previaFlutuante === estado && !el.querySelector('img')) el.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'A prévia aparece em alguns segundos (quem transmite precisa estar com o Estrivisor atualizado).' }));
+                    if (previaFlutuante !== estado) return;
+                    if (e.status === 403) { clearInterval(estado.atualizar); el.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'Canal com aprovação: a prévia é só pra quem está nele.' })); return; }
+                    if (!el.querySelector('img')) el.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'A prévia aparece em alguns segundos (quem transmite precisa estar com o Estrivisor atualizado).' }));
                 }
             };
             if (servidorAtual.id) { buscar(); estado.atualizar = setInterval(buscar, 8000); }
@@ -9203,6 +9485,11 @@ function mostrarPreviaNoPerfil(usuario) {
             caixa.replaceChildren(img, selo(), legenda(`Prévia da transmissão · atualizada ${seg < 5 ? 'agora' : `há ${seg} s`} (entre na chamada pra assistir)`));
         } catch (e) {
             if (previaPerfil !== estado) return;
+            if (e.status === 403) { // canal com aprovação: a prévia é só de quem está nele
+                clearInterval(estado.timer);
+                caixa.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: e.message || 'A prévia dessa transmissão é só pra quem está no canal.' }));
+                return;
+            }
             if (e.status === 404 && !caixa.querySelector('img')) caixa.replaceChildren(selo(), Object.assign(document.createElement('div'), { className: 'previa-aviso', textContent: 'Transmitindo a tela. A prévia aparece em alguns segundos (quem transmite precisa estar com o Estrivisor atualizado).' }));
         }
     };

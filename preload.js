@@ -53,6 +53,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   flutuanteEstado: (estado) => ipcRenderer.invoke('flutuante-estado', estado),
   ligacaoChegando: (dados) => ipcRenderer.invoke('ligacao-chegando', dados),
   avisarDm: (dados) => ipcRenderer.invoke('avisar-dm', dados),
+  // 🎵 Transmitir som (captura do som de um programa)
+  somDisponivel: () => ipcRenderer.invoke('som-disponivel'),
+  somProgramas: () => ipcRenderer.invoke('som-programas'),
+  somIniciar: (pedido) => ipcRenderer.invoke('som-iniciar', pedido),
+  somParar: (canal) => ipcRenderer.invoke('som-parar', canal),
+  aoSomParou: (cb) => { ipcRenderer.removeAllListeners('som-parou'); ipcRenderer.on('som-parou', (_e, d) => cb({ canal: d && d.canal === 'tela' ? 'tela' : 'musica', motivo: String((d && d.motivo) || '').slice(0, 200) })); },
   aoAbrirDm: (cb) => { ipcRenderer.removeAllListeners('abrir-dm'); ipcRenderer.on('abrir-dm', (_e, usuario) => cb(String(usuario || ''))); },
   inicioWindows: () => ipcRenderer.invoke('inicio-windows'),
   usuarioDiscord: () => ipcRenderer.invoke('usuario-discord'),
@@ -67,4 +73,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   aoFlutuanteMudou: (callback) => {
     ipcRenderer.on('flutuante-mudou', (evento, ativa) => callback(ativa === true));
   }
+});
+
+// 🎵 O som capturado chega por um canal próprio (MessagePort). Portas não atravessam o contextBridge:
+// repassa pra página com window.postMessage (só esta mensagem, com um nome fixo).
+ipcRenderer.on('som-porta', (evento, dados) => {
+  const canal = dados && dados.canal === 'tela' ? 'tela' : 'musica';
+  if (evento.ports && evento.ports[0]) window.postMessage({ tipo: 'estrivisor-som-porta', canal }, '*', [evento.ports[0]]);
 });

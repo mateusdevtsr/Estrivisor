@@ -117,3 +117,28 @@ body.celular .fileira-juntas { flex-direction: column; gap: 8px; }
 body.celular .fileira-juntas > .tile-video { flex: 1 1 0 !important; }
 body.celular .divisoria-juntas, body.celular .bt-dica, body.celular .bt-igualar { display: none; }
 body.celular .controles-escolhido button:not(:last-child) { display: none; }
+
+/* ---------- Transmissões: botões sempre visíveis (no celular não existe "passar o mouse") ---------- */
+body.celular .tile-video .btn-tela-cheia { opacity: .9; width: 38px; height: 38px; font-size: 18px; top: 8px; right: 8px; }
+body.celular .tile-video .btn-tela-cheia.cinema { right: 54px; }
+body.celular .tile-video .btn-tela-cheia.desenho { right: 100px; font-size: 16px; }
+body.celular .tile-video .btn-tela-cheia.pip { display: none; }
+
+/* ---------- Tela cheia (feita pelo app: o WebView do Android não tem a do navegador) ---------- */
+body.celular .tela-cheia-celular {
+    position: fixed !important; inset: 0 !important; z-index: 5000 !important;
+    width: 100vw !important; height: 100vh !important; height: 100dvh !important;
+    max-width: none !important; max-height: none !important; margin: 0 !important;
+    aspect-ratio: auto !important; border: none !important; border-radius: 0 !important;
+    background: #000 !important; transform: none !important;
+}
+body.celular .tile-video.tela-cheia-celular video { width: 100%; height: 100%; object-fit: contain; }
+body.celular #grade-video.tela-cheia-celular { padding: 4px; gap: 4px; overflow: hidden; }
+body.celular #grade-video.tela-cheia-celular .tile-video { border: none; border-radius: 0; }
+body.celular #grade-video.tela-cheia-celular .barra-transmissoes { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 30; background: rgba(15,16,20,.88); padding: 6px 10px; border-radius: 10px; max-width: calc(100% - 20px); }
+body.celular .tela-cheia-celular .menu-contexto { z-index: 40; }
+/* Enquanto está em tela cheia, os botões do app (☰ 👥 e a barrinha da chamada) não ficam por cima. */
+body.celular.celular-em-tela-cheia #celular-menu,
+body.celular.celular-em-tela-cheia #celular-pessoas,
+body.celular.celular-em-tela-cheia #celular-voz { display: none !important; }
+body.celular.celular-em-tela-cheia .app { padding-top: 0; }

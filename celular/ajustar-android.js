@@ -58,6 +58,21 @@ if (!m.includes('android:scheme="estrivisor"')) {
                 <data android:scheme="estrivisor" android:host="login" />
             </intent-filter>` + m.slice(depois);
 }
+// Girar a tela (tela cheia deita o celular) não pode reabrir o app: a MainActivity cuida sozinha da rotação.
+{
+  const inicio = m.indexOf('android:name=".MainActivity"');
+  const abre = m.lastIndexOf('<activity', inicio), fecha = m.indexOf('>', inicio);
+  if (abre >= 0 && fecha > inicio) {
+    let tag = m.slice(abre, fecha);
+    const precisa = ['orientation', 'screenSize', 'screenLayout', 'smallestScreenSize', 'keyboardHidden'];
+    const atual = /android:configChanges="([^"]*)"/.exec(tag);
+    const itens = new Set(atual ? atual[1].split('|').filter(Boolean) : []);
+    precisa.forEach((p) => itens.add(p));
+    const novo = `android:configChanges="${[...itens].join('|')}"`;
+    tag = atual ? tag.replace(atual[0], novo) : tag.replace('<activity', `<activity\n            ${novo}`);
+    m = m.slice(0, abre) + tag + m.slice(fecha);
+  }
+}
 // Backup do Android: o login do app (sessão) não pode ir para o backup do Google nem passar para outro
 // celular na troca de aparelho. Quem troca de celular só entra de novo com o Discord.
 m = m.replace(/android:allowBackup="true"/, 'android:allowBackup="false"');

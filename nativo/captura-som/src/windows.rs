@@ -274,6 +274,17 @@ fn wait_for_activation(
     }
 }
 
+/// Estrivisor: número do processo (PID) dono de uma janela. 0 se a janela não existe mais.
+/// Usado pra capturar "só o som do programa da janela transmitida".
+pub fn processo_da_janela(hwnd: u64) -> u32 {
+    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::GetWindowThreadProcessId};
+    let janela = HWND(hwnd as usize as *mut core::ffi::c_void);
+    let mut pid = 0u32;
+    // SAFETY: só lê o dono do identificador; um identificador inválido devolve 0 sem acessar memória nossa.
+    let _ = unsafe { GetWindowThreadProcessId(janela, Some(ptr::addr_of_mut!(pid))) };
+    pid
+}
+
 fn is_silent_i16(bytes: &[u8], threshold: i16) -> bool {
     bytes
         .as_chunks::<2>()

@@ -1,7 +1,14 @@
 package com.estrivisor.celular;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.view.Window;
+import android.view.WindowManager;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
@@ -45,6 +52,34 @@ public class VozPlugin extends Plugin {
         try { ctx.stopService(new Intent(ctx, VozServico.class)); } catch (Exception e) { /* já estava parado */ }
         ajustarSaida(ctx, false);
         call.resolve();
+    }
+
+    // Tela cheia de uma transmissão: esconde as barras do Android, deita a tela (segue o sensor, dos dois lados)
+    // e não deixa a tela apagar. Desligando, volta tudo ao normal.
+    @PluginMethod
+    public void telaCheia(PluginCall call) {
+        final boolean ligar = Boolean.TRUE.equals(call.getBoolean("ligar", false));
+        final Activity atividade = getActivity();
+        if (atividade == null) { call.reject("sem-tela"); return; }
+        atividade.runOnUiThread(() -> {
+            try {
+                Window janela = atividade.getWindow();
+                WindowInsetsControllerCompat controle = WindowCompat.getInsetsController(janela, janela.getDecorView());
+                if (ligar) {
+                    controle.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controle.hide(WindowInsetsCompat.Type.systemBars());
+                    atividade.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    janela.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    controle.show(WindowInsetsCompat.Type.systemBars());
+                    atividade.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    janela.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
     }
 
     @SuppressWarnings("deprecation")

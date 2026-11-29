@@ -189,6 +189,21 @@ fn last_error(ctx: CallContext) -> Result<Option<String>> {
         .and_then(|session| session.error()))
 }
 
+// Estrivisor: processoDaJanela(hwnd) -> PID (0 se não existir). O hwnd vem do id da janela
+// do desktopCapturer ("window:<hwnd>:0"); números fora do intervalo devolvem 0.
+#[js_function(1)]
+fn processo_da_janela(ctx: CallContext) -> Result<JsNumber> {
+    let valor: JsUnknown = ctx.get(0)?;
+    if valor.get_type()? != ValueType::Number {
+        return ctx.env.create_uint32(0);
+    }
+    let numero = JsNumber::try_from(valor)?.get_double()?;
+    if !numero.is_finite() || numero < 1.0 || numero > 9_007_199_254_740_991.0 || numero.fract() != 0.0 {
+        return ctx.env.create_uint32(0);
+    }
+    ctx.env.create_uint32(crate::windows::processo_da_janela(numero as u64))
+}
+
 #[module_exports]
 fn init(mut exports: JsObject, env: Env) -> Result<()> {
     let constructor: JsFunction = env.define_class(
@@ -202,5 +217,6 @@ fn init(mut exports: JsObject, env: Env) -> Result<()> {
         ],
     )?;
     exports.set_named_property("LoopbackCapture", constructor)?;
+    exports.create_named_method("processoDaJanela", processo_da_janela)?;
     Ok(())
 }

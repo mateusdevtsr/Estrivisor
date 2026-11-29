@@ -6,8 +6,56 @@
 // - O botão Voltar do Android fecha o que estiver aberto (janela, gaveta) antes de sair do app.
 // O visual fica em celular.css.
 // ============================================================
-export function iniciarTelaCelular({ App }) {
+// ---------- Tela cheia ----------
+// O WebView do Android (Capacitor) não entra em tela cheia de verdade com requestFullscreen(): a promessa
+// falha ou a tela volta na hora. Aqui a tela cheia é feita pelo próprio app: o quadro ocupa a tela toda por CSS
+// (classe tela-cheia-celular, em celular.css) e o Android esconde as barras e deita a tela (VozCelular.telaCheia).
+// Os nomes são os mesmos do navegador (requestFullscreen, exitFullscreen, fullscreenElement, fullscreenchange),
+// então o estrivisor-app.js funciona sem mudar nada.
+function instalarTelaCheia(VozCelular) {
+  let atual = null;
+  const avisar = (el) => {
+    const ev = new Event('fullscreenchange', { bubbles: true });
+    if (el && el.isConnected) el.dispatchEvent(ev); else document.dispatchEvent(ev);
+  };
+  const nativo = (ligar) => { try { if (VozCelular) VozCelular.telaCheia({ ligar }).catch(() => {}); } catch (e) { /* APK antigo */ } };
+  const sair = () => {
+    const el = atual;
+    if (!el) return Promise.resolve();
+    atual = null;
+    el.classList.remove('tela-cheia-celular');
+    document.body.classList.remove('celular-em-tela-cheia');
+    nativo(false);
+    avisar(el);
+    return Promise.resolve();
+  };
+  const entrar = function () {
+    const el = this;
+    if (!(el instanceof Element) || !el.isConnected) return Promise.reject(new TypeError('Elemento fora da tela.'));
+    if (atual === el) return Promise.resolve();
+    if (atual) atual.classList.remove('tela-cheia-celular');
+    atual = el;
+    el.classList.add('tela-cheia-celular');
+    document.body.classList.add('celular-em-tela-cheia');
+    nativo(true);
+    avisar(el);
+    return Promise.resolve();
+  };
+  Element.prototype.requestFullscreen = entrar;
+  Element.prototype.webkitRequestFullscreen = entrar;
+  document.exitFullscreen = sair;
+  document.webkitExitFullscreen = sair;
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => (atual && atual.isConnected ? atual : null) });
+  Object.defineProperty(document, 'webkitFullscreenElement', { configurable: true, get: () => document.fullscreenElement });
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => true });
+  // O quadro sumiu (a transmissão acabou) com a tela cheia ligada: volta ao normal.
+  new MutationObserver(() => { if (atual && !atual.isConnected) sair(); }).observe(document.documentElement, { childList: true, subtree: true });
+  return { ativa: () => Boolean(document.fullscreenElement), sair };
+}
+
+export function iniciarTelaCelular({ App, VozCelular }) {
   document.documentElement.classList.add('celular');
+  const telaCheia = instalarTelaCheia(VozCelular);
   const pronto = () => {
     document.body.classList.add('celular');
     montar();
@@ -118,6 +166,8 @@ export function iniciarTelaCelular({ App }) {
     const algoAberto = () => [...document.querySelectorAll('[role="dialog"], .tela-config, .tela-amigos, .menu-contexto, #lightbox-imagem')]
       .some((el) => el.isConnected && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden');
     App.addListener('backButton', () => {
+      // Em tela cheia, Voltar sai da tela cheia (um menu aberto dentro dela fecha antes).
+      if (telaCheia.ativa() && !document.querySelector('.menu-contexto')) { telaCheia.sair(); return; }
       if (document.querySelector('.menu-contexto')) { document.querySelector('.menu-contexto').remove(); return; }
       const vDm = document.getElementById('celular-voltar-dm');
       if (vDm && telaAmigos && getComputedStyle(telaAmigos).display !== 'none' && telaAmigos.classList.contains('celular-com-conversa')) { vDm.click(); return; }

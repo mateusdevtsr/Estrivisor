@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
-const { app, BrowserWindow, globalShortcut, ipcMain, desktopCapturer, session, dialog, Tray, Menu, nativeImage, shell, safeStorage, screen, clipboard, Notification } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, desktopCapturer, session, dialog, Tray, Menu, nativeImage, shell, safeStorage, screen, clipboard, Notification, MessageChannelMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { migrarDadosAntigos } = require('./migrar-dados');
 const { lerConfiguracao, salvarConfiguracao } = require('./configuracao');
@@ -258,7 +258,7 @@ function aoFecharJanela(evento) {
 
 // Qualquer pedido de saída (menu da bandeja, atualização automática, sistema) libera o fechamento.
 app.on('before-quit', () => { encerrando = true; });
-app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* já saindo */ } });
+app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* já saindo */ } pararTodoSom(); });
 if (instanciaPrincipal) app.on('second-instance', mostrarJanela);
 
 function createWindow() {
@@ -315,8 +315,16 @@ function createWindow() {
     win.on(ev, () => { if (typeof manterFlutuanteNaTela === 'function') manterFlutuanteNaTela(); });
   }
   win.on('session-end', () => { encerrando = true; }); // Windows desligando / encerrando a sessão
+  // A tela recarregou ou travou: a captura de som (se tinha) não tem mais pra onde ir. Para tudo
+  // (antes ficava capturando em segundo plano até fechar o app).
+  win.webContents.on('render-process-gone', () => pararTodoSom());
+  win.webContents.on('did-start-navigation', (d, _url, mesmaPaginaAntigo, principalAntigo) => {
+    const principal = d && typeof d.isMainFrame === 'boolean' ? d.isMainFrame : principalAntigo;
+    const mesmaPagina = d && typeof d.isSameDocument === 'boolean' ? d.isSameDocument : mesmaPaginaAntigo;
+    if (principal && !mesmaPagina) pararTodoSom();
+  });
   win.on('closed', () => {
-    if (janelaPrincipal === win) janelaPrincipal = null;
+    if (janelaPrincipal === win) { janelaPrincipal = null; pararTodoSom(); }
     fecharJanelaFlutuante(); // sem a janela principal não há sala para mostrar
     estadoFlutuante = flutuante.limparEstado(null);
   });
@@ -922,6 +930,107 @@ responder('definir-fonte', (evento, id, comSom) => {
   fonteEscolhidaId = typeof id === 'string' ? id : null;
   fonteComSom = comSom !== false;
 });
+
+// ---------- 🎵 Transmitir som: captura o som de UM programa (ou do PC sem o Estrivisor) ----------
+// Usa o módulo nativo nativo/captura-som (copiado e conferido; ver LEIA-ME.md lá). O som vai direto
+// pra janela principal por um canal próprio (MessagePort) e de lá pra chamada. Nada é gravado.
+// Regras: só a janela principal pede; o programa só pode ser um da lista que ESTE processo montou
+// (o app nunca recebe um número de processo de fora); tudo para ao sair da chamada ou fechar o programa.
+let moduloSom; // undefined = ainda não tentou; null = não disponível
+function capturaSom() {
+  if (moduloSom !== undefined) return moduloSom;
+  moduloSom = null;
+  if (process.platform !== 'win32') return null;
+  try {
+    let arquivo = path.join(__dirname, 'nativo', 'captura-som', 'captura_som.node');
+    arquivo = arquivo.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`); // no instalador fica fora do .asar
+    const m = require(arquivo);
+    if (m && typeof m.LoopbackCapture === 'function') moduloSom = m;
+  } catch (e) { console.warn('[som] captura por programa indisponível:', e.message); }
+  return moduloSom;
+}
+
+const sessoesSom = new Map(); // canal ('musica' | 'tela') -> { cap, porta, pid, nome, vigia }
+let programasListados = new Map(); // id curto -> { pid, nome, validade }
+
+function pararSom(canal, motivo) {
+  const s = sessoesSom.get(canal);
+  if (!s) return;
+  sessoesSom.delete(canal);
+  clearInterval(s.vigia);
+  try { s.cap.stop(); } catch (e) { /* já parou */ }
+  try { s.porta.close(); } catch (e) { /* já fechou */ }
+  if (motivo && janelaPrincipal && !janelaPrincipal.isDestroyed()) janelaPrincipal.webContents.send('som-parou', { canal, motivo });
+}
+function pararTodoSom() { for (const canal of [...sessoesSom.keys()]) pararSom(canal); }
+
+// Programas com janela aberta (o processo principal de cada um: o som dos "filhos" vem junto).
+function listarProgramasComJanela() {
+  return new Promise((resolve) => {
+    const comando = 'Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object Id,ProcessName,MainWindowTitle | ConvertTo-Json -Compress';
+    require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', comando], { timeout: 15000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (erro, saida) => {
+      if (erro) return resolve([]);
+      try { const d = JSON.parse(String(saida).trim() || '[]'); resolve(Array.isArray(d) ? d : [d]); } catch (e) { resolve([]); }
+    });
+  });
+}
+const PROGRAMAS_DE_SOM = ['msedge', 'chrome', 'firefox', 'opera', 'brave', 'vivaldi', 'spotify', 'vlc', 'deezer', 'itunes', 'foobar2000', 'wmplayer', 'music.ui', 'mpc-hc64', 'potplayermini64'];
+responder('som-disponivel', () => Boolean(capturaSom()));
+responder('som-programas', async () => {
+  if (!capturaSom()) return [];
+  const meus = new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)]);
+  const lista = (await listarProgramasComJanela())
+    .filter((p) => p && Number.isInteger(p.Id) && p.Id > 0 && !meus.has(p.Id) && typeof p.ProcessName === 'string')
+    .map((p) => ({ pid: p.Id, nome: p.ProcessName.slice(0, 40), titulo: String(p.MainWindowTitle || '').slice(0, 70) }));
+  const prioridade = (n) => { const i = PROGRAMAS_DE_SOM.indexOf(n.toLowerCase()); return i < 0 ? 99 : i; };
+  lista.sort((a, b) => prioridade(a.nome) - prioridade(b.nome) || a.nome.localeCompare(b.nome));
+  programasListados = new Map();
+  const validade = Date.now() + 5 * 60 * 1000;
+  return lista.slice(0, 40).map((p, i) => {
+    const id = 'p' + i;
+    programasListados.set(id, { pid: p.pid, nome: p.nome, validade });
+    return { id, nome: p.nome, titulo: p.titulo };
+  });
+});
+// pedido: { canal: 'musica' | 'tela', fonte: 'programa' (id da lista) | 'pc' | 'janela' (a da transmissão), id? }
+responder('som-iniciar', (evento, pedido) => {
+  const m = capturaSom();
+  const p = pedido && typeof pedido === 'object' ? pedido : {};
+  const canal = p.canal === 'tela' ? 'tela' : p.canal === 'musica' ? 'musica' : null;
+  if (!m || !canal || !janelaPrincipal || janelaPrincipal.isDestroyed()) return { ok: false, erro: 'A captura de som não está disponível neste PC.' };
+  let pid = 0, nome = 'o computador';
+  if (p.fonte === 'programa') {
+    const escolhido = programasListados.get(String(p.id || ''));
+    if (!escolhido || escolhido.validade < Date.now()) return { ok: false, erro: 'Esse programa não está mais na lista. Abra a lista de novo.' };
+    pid = escolhido.pid; nome = escolhido.nome;
+  } else if (p.fonte === 'janela') {
+    const hwnd = /^window:(\d+):/.exec(fonteEscolhidaId || '');
+    const dono = hwnd && typeof m.processoDaJanela === 'function' ? m.processoDaJanela(Number(hwnd[1])) : 0;
+    const meus = new Set([process.pid, ...app.getAppMetrics().map((x) => x.pid)]);
+    if (dono > 0 && !meus.has(dono)) { pid = dono; nome = 'a janela transmitida'; }
+  } else if (p.fonte !== 'pc') return { ok: false, erro: 'Pedido inválido.' };
+  pararSom(canal);
+  const { port1, port2 } = new MessageChannelMain();
+  const cap = new m.LoopbackCapture();
+  const enviar = (buf) => { try { port1.postMessage(buf); } catch (e) { /* janela fechou */ } };
+  try {
+    if (pid) cap.start(pid, enviar);
+    else cap.startSystemAudio(enviar, process.pid); // PC inteiro MENOS o Estrivisor (sem eco das vozes)
+  } catch (e) {
+    try { port1.close(); } catch (x) { /* nada */ }
+    return { ok: false, erro: 'Não consegui capturar o som: ' + e.message };
+  }
+  port1.start();
+  // Programa fechou ou a captura falhou: para e avisa.
+  const vigia = setInterval(() => {
+    if (cap.lastError) return pararSom(canal, 'A captura do som parou (' + String(cap.lastError).slice(0, 120) + ').');
+    if (pid) { try { process.kill(pid, 0); } catch (e) { pararSom(canal, `O programa (${nome}) foi fechado.`); } }
+  }, 2000);
+  sessoesSom.set(canal, { cap, porta: port1, pid, nome, vigia });
+  janelaPrincipal.webContents.postMessage('som-porta', { canal }, [port2]);
+  return { ok: true, nome: pid ? nome : 'todo o computador (sem o Estrivisor)', programa: Boolean(pid) };
+});
+responder('som-parar', (evento, canal) => { pararSom(canal === 'tela' ? 'tela' : 'musica'); return true; });
 
 responder('obter-url-servidor', () => urlLivekitDoServidor || LIVEKIT_URL);
 responder('inicio-windows', () => estadoInicioWindows());
