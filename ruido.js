@@ -120,6 +120,9 @@
     try { await contexto.audioWorklet.addModule(url); } finally { raiz.URL.revokeObjectURL(url); }
   }
 
+  // Quantas cadeias de filtro estão ligadas agora (chamada + teste do microfone). Vai pro diagnóstico:
+  // mais de uma na chamada = sobrou filtro rodando solto.
+  let cadeiasRodando = 0;
   // Monta: entrada -> filtro -> saída. Devolve { stream, trilha, no, contexto, ajustar(), parar() }.
   // aoEvento (opcional): avisa o app do que acontece com o filtro durante a chamada (pro diagnóstico).
   async function criarCadeia(trilhaOuStream, opcoes, aoEvento) {
@@ -157,11 +160,14 @@
       };
       no.port.onmessage = (e) => { const m = e.data || {}; if (m.erro) avisar('filtro: erro ' + String(m.erro).slice(0, 120)); };
       no.onprocessorerror = () => avisar('filtro: travou');
+      cadeiasRodando++;
+      let parada = false;
       return {
         stream: destino.stream,
         trilha: destino.stream.getAudioTracks()[0],
         no, contexto, ajustar,
         parar() {
+          if (!parada) { parada = true; cadeiasRodando = Math.max(0, cadeiasRodando - 1); }
           try { fonte.disconnect(); no.disconnect(); } catch (e) {}
           try { destino.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
           try { contexto.close(); } catch (e) {}
@@ -193,24 +199,38 @@
   }
 
   // Processador no formato que o LiveKit entende (track.setProcessor).
+  // Ligar, religar e desligar passam por UMA fila: quando o microfone cai, o LiveKit e o app podem pedir
+  // "religa" quase ao mesmo tempo. Sem a fila, duas cadeias eram montadas e uma ficava rodando solta
+  // (dois filtros pesados ao mesmo tempo = processador sobrecarregado = voz picotada/robótica).
   function criarProcessadorLiveKit(lerOpcoes, aoEvento) {
-    let cadeia = null;
-    return {
+    let cadeia = null, destruido = false;
+    let fila = Promise.resolve();
+    const naFila = (tarefa) => { const p = fila.then(tarefa, tarefa); fila = p.catch(() => {}); return p; };
+    const proc = {
       name: 'estrivisor-ruido',
       processedTrack: undefined,
-      async init(opts) {
-        if (cadeia) cadeia.parar();
-        cadeia = await criarCadeia(opts.track, lerOpcoes(), aoEvento);
-        this.processedTrack = cadeia.trilha;
+      init(opts) {
+        return naFila(async () => {
+          if (cadeia) { cadeia.parar(); cadeia = null; }
+          destruido = false;
+          const nova = await criarCadeia(opts.track, lerOpcoes(), aoEvento);
+          if (destruido) { nova.parar(); return; } // desligaram enquanto montava: não deixa sobrar
+          cadeia = nova;
+          proc.processedTrack = nova.trilha;
+        });
       },
-      async restart(opts) { return this.init(opts); },
-      async destroy() { if (cadeia) cadeia.parar(); cadeia = null; this.processedTrack = undefined; },
+      restart(opts) { return proc.init(opts); },
+      destroy() {
+        destruido = true;
+        return naFila(async () => { if (cadeia) cadeia.parar(); cadeia = null; proc.processedTrack = undefined; });
+      },
       ajustar(o) { if (cadeia) cadeia.ajustar(o); },
       estado() { return cadeia ? cadeia.contexto.state : 'parado'; }
     };
+    return proc;
   }
 
-  const Ruido = { EFEITOS, efeitoValido, perfilDeVoz, AJUSTES_EFEITO, MODELOS_EFEITO, perfilDoModelo, processarOffline, ESCALA_BARRA, porcentagemParaPico, picoParaPorcentagem, limiarValido, criarCadeia, criarProcessadorLiveKit };
+  const Ruido = { EFEITOS, efeitoValido, perfilDeVoz, AJUSTES_EFEITO, MODELOS_EFEITO, perfilDoModelo, processarOffline, ESCALA_BARRA, porcentagemParaPico, picoParaPorcentagem, limiarValido, criarCadeia, criarProcessadorLiveKit, cadeiasRodando: () => cadeiasRodando };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ruido;
   else raiz.Ruido = Ruido;
 })(typeof window !== 'undefined' ? window : globalThis);

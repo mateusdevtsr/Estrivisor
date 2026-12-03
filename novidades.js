@@ -11,6 +11,14 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.16.2', titulo: 'Microfone mais firme',
+      itens: [
+        { i: '🎙️', t: 'Microfone que desconecta e volta', d: 'Se o microfone desconectar sem querer (esbarrou no cabo, o USB piscou, o fone Bluetooth desligou), o Estrivisor agora espera ele voltar e religa sozinho na chamada. Antes ele podia ficar mudo até você sair e entrar de novo.', c: 'Funciona sozinho. Enquanto o microfone está fora, aparece um aviso.' },
+        { i: '🔗', t: 'Arrastar link não envia mais arquivo', d: 'Arrastar um link do navegador (ou uma imagem do próprio chat) pra janela do Estrivisor oferecia um "arquivo" pra todo mundo da chamada. Agora link não conta como arquivo: solto em cima do chat, ele vai pro campo de mensagem. E arquivo de verdade arrastado pra janela só é enviado depois que você confirma. O aviso "Solte o arquivo" também não fica mais preso cobrindo a tela.', c: 'Arraste o arquivo e clique em Enviar no cartão que aparece.' },
+        { i: '🤖', t: 'Fim da voz duplicada e "de robô"', d: 'Depois que o microfone voltava, às vezes a sua voz chegava duplicada ou com som de robô pra quem escutava. Era o app religando o microfone duas vezes ao mesmo tempo. Agora só existe um microfone e um filtro de ruído ligados por vez.', c: 'Se acontecer de novo: Configurações > Voz e áudio > "Copiar diagnóstico do microfone" e mande o texto.' },
+      ]
+    },
+    {
       versao: '3.16.1', titulo: 'Transmitir som',
       itens: [
         { i: '🎵', t: 'Transmitir o som de um programa', d: 'Na chamada, clique no 🎵 e escolha um programa aberto (o navegador com o YouTube, o Spotify, um player...). Só o som dele vai pra chamada, em estéreo e com qualidade de música, e todo mundo ouve junto, sincronizado. Você continua falando normalmente por cima. Tem volume próprio e um volume automático que iguala músicas altas e baixas.', c: 'Na chamada: botão 🎵 embaixo, ao lado do 🖥️.' },

@@ -1229,13 +1229,25 @@ function criarChat({ container, input, aoSemAcesso }) {
     });
     // Arrastar uma imagem pra cima do chat.
     const arrastoTemArquivo = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-    areaChat.addEventListener('dragover', (e) => { if (!ativo || !arrastoTemArquivo(e)) return; e.preventDefault(); e.stopPropagation(); areaChat.classList.add('arrastando-imagem'); });
+    areaChat.addEventListener('dragover', (e) => {
+        if (!ativo || !arrastoTemArquivo(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        document.body.classList.remove('arrastando-arquivo'); // em cima do chat vale o aviso do chat (anexar), não o da chamada
+        if (!arrastoDeDentro && !ehArrastoDeLink(e)) areaChat.classList.add('arrastando-imagem');
+    });
     areaChat.addEventListener('dragleave', (e) => { if (!areaChat.contains(e.relatedTarget)) areaChat.classList.remove('arrastando-imagem'); });
     areaChat.addEventListener('drop', (e) => {
         if (!ativo || !arrastoTemArquivo(e)) return;
         e.preventDefault(); e.stopPropagation();
         areaChat.classList.remove('arrastando-imagem');
-        const f = Array.from(e.dataTransfer.files || []).find((x) => /^image\//.test(x.type)) || (e.dataTransfer.files || [])[0];
+        if (arrastoDeDentro) { arrastoDeDentro = false; return; } // imagem/link arrastado de dentro do próprio app
+        const reais = arquivosReaisDoArrasto(e.dataTransfer);
+        if (!reais.length) { // era um link: vai pro campo de texto (não envia sozinho)
+            const link = linkDoArrasto(e.dataTransfer);
+            if (link) { input.value = (input.value ? input.value.replace(/\s*$/, ' ') : '') + link; input.focus(); input.dispatchEvent(new Event('input')); }
+            return;
+        }
+        const f = reais.find((x) => /^image\//.test(x.type)) || reais[0];
         if (f) receberArquivoDeImagem(f);
     });
 
@@ -1748,6 +1760,8 @@ async function sairCanalVoz() {
     canalVozAtual = null;
     souAnfitriaoVoz = false;
     microfoneAtivo = false;
+    micEsperandoAparelho = false; clearTimeout(refazerDepois);
+    if (processadorRuido) { try { processadorRuido.destroy(); } catch (e) { /* já parou */ } processadorRuido = null; }
     identidadesFalando = new Set();
     elementosAudioPorIdentidade.forEach((entrada) => { entrada.microfone.clear(); entrada.compartilhamento.clear(); entrada.musica.clear(); });
     [...reforcos.keys()].forEach((el) => desfazerReforco(el)); // saiu da chamada: desliga o reforço acima de 100%
@@ -2581,8 +2595,19 @@ async function alternarMicrofone(btn) {
     if (!vozConectada()) return;
     try {
         microfoneAtivo = !microfoneAtivo;
-        await roomVoz.localParticipant.setMicrophoneEnabled(microfoneAtivo, microfoneAtivo ? opcoesCapturaMicrofone() : undefined, microfoneAtivo ? opcoesPublicacaoAudio() : undefined);
-        if (microfoneAtivo) await aplicarFiltroRuidoNaChamada();
+        if (!microfoneAtivo) { micEsperandoAparelho = false; clearTimeout(refazerDepois); }
+        await naFilaDoMicrofone(async () => {
+            if (!vozConectada()) return;
+            const lp = roomVoz.localParticipant;
+            if (microfoneAtivo && publicacoesDoMicrofone().length && !microfoneFuncionando()) {
+                // O microfone tinha caído e ficou "morto" na chamada: em vez de só desmutar o morto, monta um novo.
+                await tirarMicrofonesDaChamada();
+            }
+            const opcoes = microfoneAtivo ? opcoesCapturaMicrofone() : undefined;
+            if (opcoes && opcoes.deviceId && !(await microfoneConectado(opcoes.deviceId))) delete opcoes.deviceId;
+            await lp.setMicrophoneEnabled(microfoneAtivo, opcoes, microfoneAtivo ? opcoesPublicacaoAudio() : undefined);
+            if (microfoneAtivo) { await garantirUmMicrofone(); await aplicarFiltroRuidoNaChamada(); }
+        });
         if (btn) {
             btn.textContent = microfoneAtivo ? '🎤 Desativar microfone' : '🎤 Ativar microfone';
             btn.classList.toggle('ativo', microfoneAtivo);
@@ -6647,14 +6672,73 @@ function aoSairParticipanteArquivos(identidade) {
 document.getElementById('btn-arquivo-rodape').addEventListener('click', () => document.getElementById('entrada-arquivo').click());
 document.getElementById('entrada-arquivo').addEventListener('change', (e) => { const l = Array.from(e.target.files || []); e.target.value = ''; if (l.length) oferecerArquivos(l); });
 // Arrastar arquivo para a janela: sempre impede o Electron de abrir o arquivo no lugar do app.
+// Arrastar um LINK (do navegador, de outro monitor ou do próprio app) não é mandar arquivo: no Windows,
+// o Chrome/Edge entregam o link como um "arquivo de atalho" (.url), e uma imagem de página também vem
+// como arquivo. Antes isso já saía oferecido pra todo mundo da chamada. Agora:
+//   - arrasto que começou dentro do próprio Estrivisor é ignorado;
+//   - atalhos de link (.url etc.) e itens vazios não contam como arquivo;
+//   - o que sobrar (arquivo de verdade) só vai depois de você confirmar no cartão.
 const temArquivoNoArrasto = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-document.addEventListener('dragover', (e) => { if (!temArquivoNoArrasto(e)) return; e.preventDefault(); if (vozConectada()) document.body.classList.add('arrastando-arquivo'); });
-document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('arrastando-arquivo'); });
+const ehArrastoDeLink = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('text/uri-list');
+let arrastoDeDentro = false;
+document.addEventListener('dragstart', () => { arrastoDeDentro = true; }, true);
+document.addEventListener('dragend', () => { arrastoDeDentro = false; }, true);
+function arquivosReaisDoArrasto(dt) {
+    if (!dt) return [];
+    return Array.from(dt.files || []).filter((f) => f && f.size > 0 && !/\.(url|website|webloc|lnk|desktop|inetloc)$/i.test(f.name || ''));
+}
+function linkDoArrasto(dt) {
+    if (!dt) return '';
+    const bruto = (dt.getData('text/uri-list') || dt.getData('text/plain') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#')) || '';
+    return /^https?:\/\/\S+$/i.test(bruto.trim()) ? bruto.trim().slice(0, 2000) : '';
+}
+function confirmarEnvioArrastado(lista) {
+    const nomes = lista.map((f) => window.Arquivos.nomeSeguro(f.name));
+    const total = lista.reduce((t, f) => t + (f.size || 0), 0);
+    const card = criarCartaoArquivo('📤 Enviar ' + (lista.length === 1 ? nomes[0] : lista.length + ' arquivos') + ' pra quem está na chamada?');
+    card.info(window.Arquivos.formatarTamanho(total) + ' — ninguém recebe nada até você clicar em Enviar.');
+    let respondeu = false;
+    card.botoes([
+        ['Enviar', () => { respondeu = true; card.remover(); oferecerArquivos(lista); }],
+        ['Cancelar', () => { respondeu = true; card.remover(); }]
+    ]);
+    setTimeout(() => { if (!respondeu) card.remover(); }, 30000); // esqueceu: some sozinho, sem enviar
+}
+// O aviso "Solte o arquivo…" (e a borda tracejada do chat) não pode ficar preso na tela.
+// Antes ele só saía num "drop" que chegasse até aqui ou ao sair da janela: soltar em cima do chat
+// (que segura o evento), cancelar com Esc ou soltar fora deixava o aviso cobrindo o app.
+// Agora sai em qualquer fim de arrasto e, por garantia, sozinho: enquanto há arrasto em cima da janela,
+// o navegador manda "dragover" o tempo todo (mesmo com o mouse parado); parou de mandar = acabou.
+let ultimoDragover = 0, vigiaArrasto = null;
+function limparMarcasDeArrasto() {
+    document.body.classList.remove('arrastando-arquivo');
+    document.querySelectorAll('.arrastando-imagem').forEach((el) => el.classList.remove('arrastando-imagem'));
+    clearInterval(vigiaArrasto); vigiaArrasto = null;
+}
+function marcarArrastoAtivo() {
+    ultimoDragover = Date.now();
+    if (!vigiaArrasto) vigiaArrasto = setInterval(() => { if (Date.now() - ultimoDragover > 500) limparMarcasDeArrasto(); }, 250);
+}
+window.addEventListener('drop', limparMarcasDeArrasto, true);    // antes de qualquer parte do app segurar o evento
+window.addEventListener('dragend', limparMarcasDeArrasto, true);
+window.addEventListener('blur', limparMarcasDeArrasto);
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') limparMarcasDeArrasto(); }, true);
+window.addEventListener('pointerdown', limparMarcasDeArrasto, true); // durante um arrasto não há clique: clicou = não tem arrasto
+window.addEventListener('dragover', (e) => { if (temArquivoNoArrasto(e)) marcarArrastoAtivo(); }, true);
+document.addEventListener('dragover', (e) => {
+    if (!temArquivoNoArrasto(e)) return;
+    e.preventDefault();
+    if (vozConectada() && !arrastoDeDentro && !ehArrastoDeLink(e)) document.body.classList.add('arrastando-arquivo');
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) limparMarcasDeArrasto(); });
 document.addEventListener('drop', (e) => {
     if (!temArquivoNoArrasto(e)) return;
-    e.preventDefault(); document.body.classList.remove('arrastando-arquivo');
-    if (vozConectada()) oferecerArquivos(e.dataTransfer.files);
-    else mostrarNotificacao('Entre num canal de voz para enviar arquivos.');
+    e.preventDefault(); limparMarcasDeArrasto();
+    if (arrastoDeDentro) { arrastoDeDentro = false; return; } // algo arrastado de dentro do próprio app
+    const lista = arquivosReaisDoArrasto(e.dataTransfer);
+    if (!lista.length) return; // era só um link (atalho) ou nada
+    if (!vozConectada()) { mostrarNotificacao('Entre num canal de voz para enviar arquivos.'); return; }
+    confirmarEnvioArrastado(lista);
 });
 
 // ---------- O que há de novo ----------
@@ -7222,21 +7306,85 @@ function diagMic(texto) {
     registroMic.push(`${dois(h.getHours())}:${dois(h.getMinutes())}:${dois(h.getSeconds())}  ${texto}`);
     if (registroMic.length > 150) registroMic.splice(0, registroMic.length - 150);
 }
+// Quando o microfone cai (bateu no cabo, USB piscou, Bluetooth desligou), DUAS coisas tentavam religar ao mesmo
+// tempo: o LiveKit (sozinho, com o microfone padrão do Windows) e o app (montando um novo do zero). As duas
+// mexiam na mesma trilha e no mesmo filtro: às vezes ficava mudo, às vezes sobrava filtro/trilha a mais
+// (voz duplicada, com cara de robô). Agora quem decide é só o app, e em ordem:
+//   1) espera o LiveKit terminar a tentativa dele;
+//   2) se o microfone já voltou e é o certo, só confere (e tira qualquer microfone a mais);
+//   3) se não, monta de novo; se o aparelho ainda não voltou, fica ESPERANDO e religa sozinho quando ele
+//      aparecer (antes ficava mudo até sair e entrar na chamada).
 let refazendoMicSozinho = false;
+let micEsperandoAparelho = false;
+let refazerDepois = null;
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+function publicacoesDoMicrofone() {
+    if (!roomVoz) return [];
+    return [...roomVoz.localParticipant.audioTrackPublications.values()].filter((p) => p.source === LivekitClient.Track.Source.Microphone);
+}
+// O microfone da chamada está captando de verdade? (trilha viva, não pausada, não muda na chamada)
+function microfoneFuncionando() {
+    const pubs = publicacoesDoMicrofone();
+    if (pubs.length !== 1) return false;
+    const pub = pubs[0];
+    const mst = pub.track && pub.track.mediaStreamTrack;
+    return Boolean(mst && mst.readyState === 'live' && !mst.muted && !pub.isMuted);
+}
+async function microfoneConectado(id) {
+    try { return (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'audioinput' && d.deviceId === id); }
+    catch (e) { return true; }
+}
+async function temAlgumMicrofone() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'audioinput'); }
+    catch (e) { return true; }
+}
+// Está usando o aparelho escolhido (ou o escolhido nem está conectado)?
+async function noMicrofoneEscolhido() {
+    const escolhido = prefsAudio.microfoneId;
+    if (!escolhido || escolhido === 'default') return true;
+    const pubs = publicacoesDoMicrofone();
+    const mst = pubs[0] && pubs[0].track && pubs[0].track.mediaStreamTrack;
+    let atual = '';
+    try { atual = (mst && mst.getSettings && mst.getSettings().deviceId) || ''; } catch (e) { /* sem info */ }
+    if (atual === escolhido) return true;
+    return !(await microfoneConectado(escolhido));
+}
 async function refazerMicrofoneSozinho(motivo) {
-    if (refazendoMicSozinho || !vozConectada() || !microfoneAtivo || reaplicandoAudio > 0) return;
+    if (!vozConectada() || !microfoneAtivo) return;
+    if (refazendoMicSozinho || reaplicandoAudio > 0) { // já tem alguém mexendo: tenta de novo daqui a pouco
+        clearTimeout(refazerDepois);
+        refazerDepois = setTimeout(() => refazerMicrofoneSozinho(motivo), 1500);
+        return;
+    }
     refazendoMicSozinho = true;
     diagMic('religando o microfone: ' + motivo);
     reaplicandoAudio++;
     try {
-        await new Promise((ok) => setTimeout(ok, 800)); // o Windows costuma trocar o aparelho em seguida
+        await esperar(1200); // o LiveKit tenta sozinho com o microfone padrão; espera ele terminar
         if (!vozConectada() || !microfoneAtivo) return;
+        if (microfoneFuncionando() && await noMicrofoneEscolhido()) {
+            micEsperandoAparelho = false;
+            const pubs = publicacoesDoMicrofone();
+            vigiarMicrofone(pubs[0]);
+            await aplicarFiltroRuidoNaChamada();
+            diagMic('o microfone já tinha voltado sozinho: ' + ((pubs[0].track.mediaStreamTrack && pubs[0].track.mediaStreamTrack.label) || 'ok'));
+            return;
+        }
+        if (!(await temAlgumMicrofone())) {
+            micEsperandoAparelho = true;
+            diagMic('nenhum microfone conectado: esperando um voltar');
+            mostrarNotificacao('O microfone desconectou. Assim que ele voltar, eu religo sozinho.', 'info');
+            return;
+        }
         const t = await montarMicrofoneDeNovo();
-        diagMic(t ? 'microfone religado: ' + ((t.mediaStreamTrack && t.mediaStreamTrack.label) || 'ok') : 'não consegui religar');
-        mostrarNotificacao(t ? 'O microfone tinha parado (' + motivo + '). Liguei de novo.' : 'O microfone parou (' + motivo + ') e não consegui religar. Confira o aparelho em Configurações > Voz e áudio.', t ? 'info' : undefined);
+        const ok = Boolean(t && t.mediaStreamTrack && t.mediaStreamTrack.readyState === 'live');
+        micEsperandoAparelho = !ok;
+        diagMic(ok ? 'microfone religado: ' + (t.mediaStreamTrack.label || 'ok') : 'não consegui religar: esperando o aparelho');
+        mostrarNotificacao(ok ? 'O microfone tinha parado (' + motivo + '). Liguei de novo.' : 'O microfone parou (' + motivo + '). Assim que ele voltar, eu religo sozinho.', 'info');
     } catch (e) {
-        diagMic('erro ao religar: ' + e.message);
-        mostrarNotificacao('O microfone parou (' + motivo + ') e não consegui religar: ' + e.message);
+        micEsperandoAparelho = true;
+        diagMic('erro ao religar: ' + e.message + ' (esperando o aparelho)');
+        mostrarNotificacao('O microfone parou (' + motivo + '). Assim que ele voltar, eu religo sozinho.', 'info');
     } finally {
         refazendoMicSozinho = false;
         setTimeout(() => { reaplicandoAudio = Math.max(0, reaplicandoAudio - 1); }, 500);
@@ -7265,6 +7413,7 @@ function aoEventoDoFiltro(texto) {
     }
 }
 // Troca de aparelhos do Windows durante a chamada (plugou/desplugou fone, Bluetooth...).
+// Se o microfone tinha caído (ou está no aparelho errado) e um microfone apareceu, religa sozinho.
 navigator.mediaDevices.addEventListener('devicechange', async () => {
     if (!vozConectada()) return;
     try {
@@ -7272,9 +7421,12 @@ navigator.mediaDevices.addEventListener('devicechange', async () => {
         const escolhido = prefsAudio.microfoneId;
         const sumiu = escolhido && escolhido !== 'default' && !lista.some((d) => d.deviceId === escolhido);
         diagMic(`aparelhos mudaram: ${lista.length} microfone(s)` + (sumiu ? ' — o microfone escolhido NÃO está mais conectado' : ''));
-        if (sumiu) mostrarNotificacao('O microfone escolhido nas configurações foi desconectado.', 'info');
-        const pub = roomVoz.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
-        if (pub) vigiarMicrofone(pub);
+        if (sumiu && !micEsperandoAparelho) mostrarNotificacao('O microfone escolhido nas configurações foi desconectado.', 'info');
+        const pubs = publicacoesDoMicrofone();
+        if (pubs[0]) vigiarMicrofone(pubs[0]);
+        if (!microfoneAtivo || !lista.length) return;
+        const precisa = micEsperandoAparelho || !microfoneFuncionando() || !(await noMicrofoneEscolhido());
+        if (precisa) refazerMicrofoneSozinho(micEsperandoAparelho ? 'o microfone voltou' : 'troca de aparelho');
     } catch (e) { /* só diagnóstico */ }
 });
 // Texto pra copiar e mandar (sem nada pessoal além do nome do aparelho).
@@ -7289,7 +7441,7 @@ async function textoDiagnosticoMic() {
     if (vozConectada()) {
         const pub = roomVoz.localParticipant.getTrackPublication(LivekitClient.Track.Source.Microphone);
         const mst = pub && pub.track && pub.track.mediaStreamTrack;
-        linhas.push(`Agora: na chamada, microfone ${microfoneAtivo ? 'ligado' : 'desligado'}${surdoAtivo ? ', surdo' : ''}; na chamada aparece ${pub ? (pub.isMuted ? 'mudo' : 'ligado') : 'sem microfone'}; aparelho ${mst ? `"${mst.label}" (${mst.readyState}${mst.muted ? ', pausado pelo Windows' : ''})` : '-'}; filtro ${processadorRuido && processadorRuido.estado ? processadorRuido.estado() : 'desligado'}`);
+        linhas.push(`Agora: na chamada, microfone ${microfoneAtivo ? 'ligado' : 'desligado'}${surdoAtivo ? ', surdo' : ''}; na chamada aparece ${pub ? (pub.isMuted ? 'mudo' : 'ligado') : 'sem microfone'}; aparelho ${mst ? `"${mst.label}" (${mst.readyState}${mst.muted ? ', pausado pelo Windows' : ''})` : '-'}; filtro ${processadorRuido && processadorRuido.estado ? processadorRuido.estado() : 'desligado'}; microfones publicados: ${publicacoesDoMicrofone().length}; filtros rodando: ${window.Ruido.cadeiasRodando ? window.Ruido.cadeiasRodando() : '?'}${micEsperandoAparelho ? '; ESPERANDO o microfone voltar' : ''}`);
     } else linhas.push('Agora: fora de chamada');
     linhas.push('', 'Acontecimentos:', ...(registroMic.length ? registroMic : ['(nenhum ainda)']));
     return linhas.join('\n');
@@ -7300,20 +7452,51 @@ document.getElementById('cfg-copiar-diag-mic').addEventListener('click', async (
     catch (e) { mostrarNotificacao('Não consegui copiar o diagnóstico.'); }
 });
 
-async function montarMicrofoneDeNovo() {
+// Tudo o que liga, desliga ou remonta o microfone passa por esta fila (um de cada vez).
+let filaMicrofone = Promise.resolve();
+function naFilaDoMicrofone(tarefa) { const p = filaMicrofone.then(tarefa, tarefa); filaMicrofone = p.catch(() => {}); return p; }
+// Tira TODOS os microfones publicados (com o filtro de cada um). Nunca pode sobrar um velho junto com o novo:
+// dois microfones na chamada = quem escuta ouve a sua voz duas vezes, com um atrasinho (som de robô).
+async function tirarMicrofonesDaChamada() {
     const lp = roomVoz.localParticipant;
-    const pub = lp.getTrackPublication(LivekitClient.Track.Source.Microphone);
-    const trilha = pub && pub.audioTrack;
-    if (trilha) {
+    for (const pub of publicacoesDoMicrofone()) {
+        const trilha = pub.audioTrack;
+        if (!trilha) continue;
         try { if (trilha.getProcessor && trilha.getProcessor()) await trilha.stopProcessor(); } catch (e) { /* segue */ }
-        await lp.unpublishTrack(trilha, true);
+        try { await lp.unpublishTrack(trilha, true); } catch (e) { diagMic('não consegui tirar um microfone: ' + e.message); }
     }
     processadorRuido = null;
-    await new Promise((ok) => setTimeout(ok, 150)); // dá tempo do Windows soltar o microfone antes de abrir de novo
-    await lp.setMicrophoneEnabled(true, opcoesCapturaMicrofone(), opcoesPublicacaoAudio());
-    await aplicarFiltroRuidoNaChamada();
-    const nova = lp.getTrackPublication(LivekitClient.Track.Source.Microphone);
-    return nova && nova.audioTrack;
+}
+// Sobrou mais de um microfone publicado? Fica só com o mais novo.
+async function garantirUmMicrofone() {
+    const pubs = publicacoesDoMicrofone();
+    if (pubs.length <= 1) return;
+    diagMic(`havia ${pubs.length} microfones na chamada: tirando os ${pubs.length - 1} a mais`);
+    const manter = pubs[pubs.length - 1];
+    for (const pub of pubs) {
+        if (pub === manter || !pub.audioTrack) continue;
+        try { if (pub.audioTrack.getProcessor && pub.audioTrack.getProcessor()) await pub.audioTrack.stopProcessor(); } catch (e) { /* segue */ }
+        try { await roomVoz.localParticipant.unpublishTrack(pub.audioTrack, true); } catch (e) { /* segue */ }
+    }
+}
+function montarMicrofoneDeNovo() {
+    return naFilaDoMicrofone(async () => {
+        if (!vozConectada()) return null;
+        const lp = roomVoz.localParticipant;
+        await tirarMicrofonesDaChamada();
+        await esperar(150); // dá tempo do Windows soltar o microfone antes de abrir de novo
+        const opcoes = opcoesCapturaMicrofone();
+        if (opcoes.deviceId && !(await microfoneConectado(opcoes.deviceId))) {
+            delete opcoes.deviceId; // o escolhido não está conectado: usa o padrão do Windows por enquanto
+            diagMic('o microfone escolhido não está conectado: usando o padrão do Windows');
+        }
+        await lp.setMicrophoneEnabled(true, opcoes, opcoesPublicacaoAudio());
+        await garantirUmMicrofone();
+        await aplicarFiltroRuidoNaChamada();
+        const nova = lp.getTrackPublication(LivekitClient.Track.Source.Microphone);
+        if (nova) vigiarMicrofone(nova);
+        return nova && nova.audioTrack;
+    });
 }
 
 async function aplicarMudancaDeAudio(saidaMudou, micMudou) {
