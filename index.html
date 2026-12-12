@@ -93,6 +93,11 @@
         .item-canal.ativo { background: rgba(255,77,77,0.12); color: var(--texto); }
         .item-canal .icone-canal { opacity: 0.7; flex-shrink: 0; }
         .item-canal .cadeado { margin-left: auto; opacity: 0.5; font-size: 11px; }
+        /* Arrastar canais (só o dono): linha colorida onde o canal vai ficar */
+        body.arrastando-canal, body.arrastando-canal * { cursor: grabbing !important; user-select: none !important; }
+        .item-canal.canal-arrastando { opacity: 0.4; }
+        .item-canal.soltar-acima { box-shadow: inset 0 2px 0 var(--acento, #5865f2); }
+        .item-canal.soltar-abaixo { box-shadow: inset 0 -2px 0 var(--acento, #5865f2); }
         .sub-membros-voz { padding-left: 26px; margin-bottom: 4px; }
         .sub-membro-voz { display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; color: var(--texto-fraco); }
         .sub-membro-voz .mini-avatar {
@@ -329,6 +334,22 @@
         .susto-campo { display: flex; flex-direction: column; gap: 5px; font-size: 13px; margin: 0 0 12px; }
         .susto-previa { display: block; max-width: 100%; max-height: 160px; margin: 0 auto 10px; border-radius: 8px; }
         .susto-previa[hidden] { display: none; }
+        /* Presets de susto: miniaturas pra mandar de novo com um clique */
+        .susto-presets-titulo { font-size: 12px; font-weight: 700; color: var(--texto-fraco); text-transform: uppercase; letter-spacing: .03em; margin: 4px 0 6px; }
+        .susto-presets-titulo[hidden], .susto-presets[hidden], .susto-salvar[hidden] { display: none; }
+        .susto-presets-dica { text-transform: none; font-weight: 400; letter-spacing: 0; }
+        .susto-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 176px; overflow-y: auto; margin-bottom: 12px; }
+        .susto-preset { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #000; border: 2px solid transparent; cursor: pointer; }
+        .susto-preset:hover { border-color: rgba(255,255,255,.25); }
+        .susto-preset.escolhido { border-color: var(--sinal); }
+        .susto-preset img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .susto-preset-nome { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 4px; font-size: 10.5px; background: rgba(0,0,0,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .susto-preset-apagar { position: absolute; top: 3px; right: 3px; padding: 0 5px; min-width: 18px; height: 18px; font-size: 10px; line-height: 18px; border-radius: 9px; background: rgba(0,0,0,.75); color: #fff; opacity: 0; }
+        .susto-preset:hover .susto-preset-apagar, .susto-preset:focus-within .susto-preset-apagar, .susto-preset-apagar.confirmar { opacity: 1; }
+        .susto-preset-apagar.confirmar { background: #c62828; }
+        @media (hover: none) { .susto-preset-apagar { opacity: 1; } } /* toque (celular): sem "passar o mouse" */
+        .susto-salvar { display: flex; gap: 6px; margin: 0 0 10px; }
+        .susto-salvar input { flex: 1; min-width: 0; }
         .susto-erro { color: #f57f7f; font-size: 12.5px; min-height: 16px; margin-bottom: 8px; }
         .btn-ligacao.susto-testar { background: rgba(255,255,255,0.1); }
         .susto-cancelar { display: block; margin: 12px auto 0; background: none; color: var(--texto-fraco); font-size: 13px; }
@@ -377,6 +398,9 @@
         .fileira-icones-voz.visivel { display: flex; }
         .fileira-icones-voz button { flex: 1; padding: 8px 0; font-size: 15px; }
         .fileira-icones-voz button.ativo { background: #3bd671; color: #06230f; }
+        /* Os 3 menos usados ficam dentro do "➕ Mais" (os botões continuam existindo, só escondidos) */
+        .fileira-icones-voz #btn-soundboard-rodape, .fileira-icones-voz #btn-cinema-rodape, .fileira-icones-voz #btn-arquivo-rodape { display: none !important; }
+        .fileira-icones-voz #btn-mais-rodape.ativo { background: #5865f2; color: #fff; }
 
         .painel-soundboard {
             flex-direction: column; gap: 6px; padding: 8px;
@@ -398,7 +422,14 @@
         #btn-sair-voz:hover { background: #ff6b6b; }
 
         /* Coluna 2: conteúdo principal */
-        .coluna-principal { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+        .coluna-principal { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+        /* Botão 👥 no canto de cima: mostra/esconde a lista de membros (a escolha fica salva) */
+        .btn-membros-topo { position: absolute; top: 10px; right: 14px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 8px; background: transparent; border: none; font-size: 16px; opacity: .55; cursor: pointer; }
+        .btn-membros-topo:hover { opacity: .9; background: rgba(255,255,255,.06); }
+        .btn-membros-topo.ativo { opacity: 1; background: rgba(255,255,255,.08); }
+        .cabecalho-canal { padding-right: 56px !important; }
+        body.membros-escondidos .coluna-membros { display: none !important; }
+        body.modo-cinema .btn-membros-topo, body.celular .btn-membros-topo, html.celular .btn-membros-topo { display: none; }
         .cabecalho-canal {
             height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 8px;
             padding: 0 18px; border-bottom: 1px solid var(--borda); font-weight: 600; font-size: 15px;
@@ -1103,6 +1134,10 @@
         /* ---------- Acessibilidade e leitura ---------- */
         input:focus, select:focus, textarea:focus { outline: none; }
         input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+        /* Campos de texto e listas já mudam a cor da borda ao focar: sem o anel azul por cima (ficava borda dupla). */
+        input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+        /* Caixinhas de marcar e bolinhas na cor do app (antes ficavam no azul padrão do Windows). */
+        input[type=checkbox], input[type=radio] { accent-color: var(--sinal); }
         .cfg-check input:focus-visible { outline-offset: 1px; }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
@@ -1180,6 +1215,7 @@
                     <button id="btn-soundboard-rodape" title="Soundboard">🔈</button>
                     <button id="btn-cinema-rodape" title="Sala de cinema: assistir um vídeo junto com a chamada, em sincronia">🎬</button>
                     <button id="btn-arquivo-rodape" title="Enviar arquivo para quem está na chamada (ou arraste o arquivo para a janela)">📎</button>
+                    <button id="btn-mais-rodape" title="Mais: soundboard, sala de cinema e enviar arquivo" aria-haspopup="menu">➕</button>
                     <input type="file" id="entrada-arquivo" multiple style="display:none">
                 </div>
 
@@ -1223,6 +1259,7 @@
             <div class="cabecalho-canal" id="cabecalho-canal">
                 <span>Selecione um canal na lateral</span>
             </div>
+            <button id="btn-membros-topo" class="btn-membros-topo" type="button" title="Mostrar/esconder a lista de membros" aria-label="Mostrar ou esconder a lista de membros">👥</button>
 
             <div class="area-vazia" id="area-vazia">
                 <div class="icone">💬</div>

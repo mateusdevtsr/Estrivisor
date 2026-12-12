@@ -149,17 +149,22 @@ app.use((req, res, next) => {
 // Só o envio de imagem do chat (POST .../imagens) aceita corpo grande (6 MB de imagem em base64 ≈ 8 MB).
 const jsonPequeno = express.json({ limit: '200kb' });
 const jsonImagem = express.json({ limit: '9300kb' });
+const jsonSusto = express.json({ limit: '28mb' }); // imagem + som de até 10 MB cada, em base64
 const ROTA_IMAGEM = /^\/(servidores\/[^/]+\/canais\/[^/]+|dm\/[^/]+)\/imagens\/?$/;
 // O corpo grande só é aceito de quem tem a chave do app E uma sessão de login válida (conferida ANTES de ler o corpo).
 const podeMandarImagem = (req) => chaveValida(req) && Boolean(sessoes.validar(chaveDeSessao(req)));
-// Mensagem de susto (imagem + som, até ~7 MB em base64): só da equipe, também conferida antes de ler o corpo.
+// Mensagem de susto (imagem + som de até 10 MB cada, ~27 MB em base64): só da equipe, também conferida antes de ler o corpo.
 const ROTA_SUSTO = /^\/admin\/sustos\/?$/;
 const podeMandarSusto = (req) => {
   if (!chaveValida(req)) return false;
   const s = sessoes.validar(chaveDeSessao(req));
   return Boolean(s) && ehEquipe(s.usuario);
 };
-app.use((req, res, next) => (req.method === 'POST' && ((ROTA_IMAGEM.test(req.path) && podeMandarImagem(req)) || (ROTA_SUSTO.test(req.path) && podeMandarSusto(req))) ? jsonImagem : jsonPequeno)(req, res, next));
+app.use((req, res, next) => {
+  if (req.method === 'POST' && ROTA_SUSTO.test(req.path) && podeMandarSusto(req)) return jsonSusto(req, res, next);
+  if (req.method === 'POST' && ROTA_IMAGEM.test(req.path) && podeMandarImagem(req)) return jsonImagem(req, res, next);
+  return jsonPequeno(req, res, next);
+});
 
 function chaveValida(req) {
   return req.get('x-invite-key') === INVITE_KEY;
@@ -873,6 +878,11 @@ app.patch('/servidores/:id/canais/:canalId', rota((req, res, usuario) => {
   res.json({ canal: repo.editarCanal(req.params.id, usuario, req.params.canalId, { nome, aprovacao }) });
 }));
 
+// Ordem dos canais (o dono arrasta na lista). Caminho próprio, fora de /canais/:canalId.
+app.patch('/servidores/:id/ordem-canais', rota((req, res, usuario) => {
+  res.json({ servidor: repo.ordenarCanais(req.params.id, usuario, (req.body || {}).ids) });
+}));
+
 app.delete('/servidores/:id/canais/:canalId', rota(async (req, res, usuario) => {
   const { sala } = repo.apagarCanal(req.params.id, usuario, req.params.canalId);
   conversas.apagarConversa(chaveCanal(req.params.id, req.params.canalId));
@@ -1188,9 +1198,19 @@ setInterval(() => { const t = Date.now(); for (const [u, l] of enviosDeSom) if (
 function compartilhamServidor(a, b) {
   return repo.servidoresDe(a).some((x) => x.membros.some((m) => m.usuario === b));
 }
+// Nome e foto de alguém pro perfil. A lista de membros do servidor guarda só o nome: antes, quem estava num
+// servidor seu aparecia no perfil SEM foto. A foto vem do cadastro de pessoas (atualizado a cada login e
+// quando a pessoa troca a foto) ou, se faltar, de quem está online agora.
+function avatarConhecido(id) {
+  const dir = amigos.existe(id) ? amigos.pessoa(id) : null;
+  if (dir && dir.avatar) return dir.avatar;
+  for (const mapa of presenca.values()) { const p = mapa.get(id); if (p && p.avatar) return p.avatar; }
+  return '';
+}
 function nomeEAvatar(id) {
-  for (const x of repo.servidoresDe(id)) { const m = x.membros.find((q) => q.usuario === id); if (m) return { nome: m.nome, avatar: '' }; }
-  const p = amigos.pessoa(id); return { nome: p.nome, avatar: p.avatar || '' };
+  const avatar = avatarConhecido(id);
+  for (const x of repo.servidoresDe(id)) { const m = x.membros.find((q) => q.usuario === id); if (m) return { nome: m.nome, avatar }; }
+  const p = amigos.pessoa(id); return { nome: p.nome, avatar };
 }
 app.get('/perfil/:id', rota((req, res, usuario) => {
   const id = idPessoa(req.params.id);

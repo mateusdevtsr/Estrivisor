@@ -30,3 +30,15 @@ test('volume: reforço com limitador, desfeito ao sair, ao silenciar e ao trocar
   assert.match(app, /switchActiveDevice\('audiooutput'[^\n]*trocarSaidaDoReforco\(\)/);
   assert.match(app, /slider\.max = String\(VOLUME_MAXIMO\)/);
 });
+
+test('volume: reforço não toca duas vezes quando o LiveKit desmuta ou troca a trilha', () => {
+  assert.match(app, /el\.__vigiaReforco = \(\) => \{ if \(reforcos\.has\(el\) && !el\.muted\) el\.muted = true; \}/);
+  assert.match(app, /el\.addEventListener\('volumechange', el\.__vigiaReforco\)/);
+  assert.match(app, /r\.trilha !== trilha \|\| trilha\.readyState === 'ended'/);
+  assert.match(app, /aplicarVolumeNoElemento\(elem, r\.porcento, false\)/); // conferência a cada 2 s
+});
+
+test('áudio: a mesma trilha chegando de novo reaproveita o elemento (não toca duas vezes)', () => {
+  assert.match(app, /const el = jaTem\[0\] \|\| track\.attach\(\);/);
+  assert.match(app, /if \(x !== el\) \{ track\.detach\(x\); conjunto\.delete\(x\); desfazerReforco\(x\); \}/);
+});

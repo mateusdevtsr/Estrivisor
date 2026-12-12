@@ -48,3 +48,8 @@ test('resumo: manchetes só do que existe', () => {
   assert.ok(m.some((x) => x.titulo === 'Andy'));
   assert.strictEqual(P.validarResumo({ resumo: { melhorDia: { dia: 'x' } } }).melhorDia, null);
 });
+
+test('perfil: sem foto vinda do servidor, usa a que o app já conhece de quem está online', () => {
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+  assert.match(app, /urlAvatarSegura\(d\.perfil\.avatar\) \|\| urlAvatarSegura\(fotoConhecida\)/);
+});

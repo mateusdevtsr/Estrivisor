@@ -18,6 +18,11 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 // pra copiar, não faz nada. Veja migrar-dados.js.
 migrarDadosAntigos(app.getPath('appData'), app.getPath('userData'));
 
+// O Windows às vezes diz pro Chromium que a janela está "coberta/escondida" enquanto ela é arrastada entre
+// monitores (ou fica atrás de outra). Aí as transmissões eram pausadas e às vezes não voltavam (imagem congelada).
+// Sem esse cálculo, a janela do Estrivisor nunca é tratada como escondida só por estar coberta.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
 const LIVEKIT_URL = process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880';
 const TOKEN_SERVER_URL = process.env.TOKEN_SERVER_URL || 'http://127.0.0.1:8080';
 const INVITE_KEY = process.env.INVITE_KEY;
@@ -864,7 +869,9 @@ responder('api-servidor', async (evento, { metodo, caminho, corpo } = {}) => {
   }
   if (!sessao.chave) return { ok: false, status: 401, erro: 'Entre com a sua conta primeiro.', codigo: 'login' };
   // Envio de imagem do chat leva mais tempo (até 6 MB); o resto segue com o tempo normal.
-  const tempo = metodo === 'POST' && /\/(imagens|admin\/sustos)$/.test(caminho) ? 90000 : metodo === 'GET' && /(\/imagem|^\/sustos\/[0-9a-f]+)$/.test(caminho) ? 30000 : undefined;
+  // Susto pode ter até ~27 MB: mais tempo pra mandar e pra baixar (internet lenta).
+  const tempo = metodo === 'POST' && /\/admin\/sustos$/.test(caminho) ? 180000 : metodo === 'POST' && /\/imagens$/.test(caminho) ? 90000
+    : metodo === 'GET' && /^\/sustos\/[0-9a-f]+$/.test(caminho) ? 90000 : metodo === 'GET' && /\/imagem$/.test(caminho) ? 30000 : undefined;
   return chamarServidor(caminho, { metodo, corpo: metodo === 'GET' ? undefined : corpo, ...(tempo ? { tempo } : {}) });
 });
 
@@ -1095,8 +1102,9 @@ function fecharSusto() {
 }
 responder('mostrar-susto', (evento, dados) => {
   const d = dados && typeof dados === 'object' ? dados : {};
-  if (typeof d.imagem !== 'string' || d.imagem.length > 4.5 * 1024 * 1024 || !IMAGEM_SUSTO.test(d.imagem)) return false;
-  const som = typeof d.som === 'string' && d.som.length <= 3 * 1024 * 1024 && SOM_SUSTO.test(d.som) ? d.som : null;
+  // Até 10 MB cada (em base64 fica ~13,4 MB).
+  if (typeof d.imagem !== 'string' || d.imagem.length > 14 * 1024 * 1024 || !IMAGEM_SUSTO.test(d.imagem)) return false;
+  const som = typeof d.som === 'string' && d.som.length <= 14 * 1024 * 1024 && SOM_SUSTO.test(d.som) ? d.som : null;
   fecharSusto();
   const tela = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds; // o monitor onde está o mouse
   const j = new BrowserWindow({

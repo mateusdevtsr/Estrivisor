@@ -18,6 +18,7 @@ const LIMITES = {
   servidoresPorPessoa: 10,   // em quantos servidores uma pessoa pode estar
   canais: 30,                // por servidor
   convitesAtivos: 20,        // por servidor
+  banidos: 200,              // expulsos que não podem voltar (por servidor)
   nome: 30,                  // nome do servidor e dos canais
   validadeConviteMs: 7 * 24 * 60 * 60 * 1000,
   iconeMaxChars: 40000,      // data URL do ícone (um 128x128 em WebP tem ~5-10 mil)
@@ -320,9 +321,35 @@ function criarRepositorio({ arquivo = null, agora = () => Date.now(), log = cons
       const servidor = exigirDono(id, usuario);
       if (alvo === servidor.dono) throw new ErroRegra(409, 'O dono não pode ser expulso.');
       if (!ehMembro(servidor, alvo)) throw new ErroRegra(404, 'Essa pessoa não está no servidor.');
+      const membro = servidor.membros.find((m) => m.usuario === alvo);
       servidor.membros = servidor.membros.filter((m) => m.usuario !== alvo);
+      // Expulsar também impede a volta: a pessoa entra na lista de banidos do servidor (o dono pode desfazer)
+      // e os convites que ELA criou são cancelados. Antes, bastava usar qualquer convite pra voltar na hora.
+      if (!Array.isArray(servidor.banidos)) servidor.banidos = [];
+      servidor.banidos = servidor.banidos.filter((b) => b.usuario !== alvo);
+      servidor.banidos.push({ usuario: alvo, nome: membro ? membro.nome : alvo, ts: agora() });
+      if (servidor.banidos.length > LIMITES.banidos) servidor.banidos.splice(0, servidor.banidos.length - LIMITES.banidos);
+      servidor.convites = servidor.convites.filter((c) => c.criadoPor !== alvo);
       servidor.versao++;
       return { salas: servidor.canais.map((c) => salaDoCanal(servidor.id, c.id)) };
+    });
+  }
+
+  // Quem foi expulso e não pode voltar (só o dono vê e desfaz).
+  function listarBanidos(id, usuario) {
+    exigirUsuario(usuario);
+    const servidor = exigirDono(id, usuario);
+    return (servidor.banidos || []).map((b) => ({ usuario: b.usuario, nome: b.nome, ts: b.ts })).sort((a, b) => b.ts - a.ts);
+  }
+  function desbanir(id, usuario, alvo) {
+    exigirUsuario(usuario);
+    exigirUsuario(alvo);
+    return transacao(() => {
+      const servidor = exigirDono(id, usuario);
+      const antes = (servidor.banidos || []).length;
+      servidor.banidos = (servidor.banidos || []).filter((b) => b.usuario !== alvo);
+      if (servidor.banidos.length === antes) throw new ErroRegra(404, 'Essa pessoa não está na lista de expulsos.');
+      return { ok: true };
     });
   }
 
@@ -376,6 +403,26 @@ function criarRepositorio({ arquivo = null, agora = () => Date.now(), log = cons
       if (aprovacao !== undefined && canal.tipo === 'voz') canal.aprovacao = aprovacao === true;
       servidor.versao++;
       return { ...canal };
+    });
+  }
+
+  // Nova ordem dos canais (arrastar na lista). Recebe TODOS os ids, cada um uma vez, na ordem nova:
+  // não cria, não apaga e não deixa canal de fora. Só o dono.
+  function ordenarCanais(id, usuario, ids) {
+    exigirUsuario(usuario);
+    if (!Array.isArray(ids) || ids.length > LIMITES.canais || ids.some((x) => typeof x !== 'string' || x.length > 120)) {
+      throw new ErroRegra(400, 'Ordem inválida.');
+    }
+    return transacao(() => {
+      const servidor = exigirDono(id, usuario);
+      const atuais = new Set(servidor.canais.map((c) => c.id));
+      if (ids.length !== atuais.size || new Set(ids).size !== ids.length || ids.some((x) => !atuais.has(x))) {
+        throw new ErroRegra(409, 'A lista de canais mudou. Atualize e tente de novo.');
+      }
+      const porId = new Map(servidor.canais.map((c) => [c.id, c]));
+      servidor.canais = ids.map((x) => porId.get(x));
+      servidor.versao++;
+      return visao(servidor, usuario);
     });
   }
 
@@ -451,6 +498,7 @@ function criarRepositorio({ arquivo = null, agora = () => Date.now(), log = cons
       if (!servidor) throw invalido;
 
       if (ehMembro(servidor, usuario)) return visao(servidor, usuario); // já estava dentro: tudo certo
+      if ((servidor.banidos || []).some((b) => b.usuario === usuario)) throw new ErroRegra(403, 'Você foi expulso deste servidor. Só o dono pode liberar a sua volta.');
       if (servidor.membros.length >= LIMITES.membros) throw new ErroRegra(409, 'Esse servidor está cheio.');
       if (dados.servidores.filter((s) => ehMembro(s, usuario)).length >= LIMITES.servidoresPorPessoa) {
         throw new ErroRegra(409, `Você já está em ${LIMITES.servidoresPorPessoa} servidores. Saia de algum antes.`);
@@ -485,8 +533,8 @@ function criarRepositorio({ arquivo = null, agora = () => Date.now(), log = cons
   return {
     listarTodos, apagarComoAdmin,
     listarMeus, obter, criarServidor, atualizarServidor, apagarServidor, sair, expulsar, transferir,
-    criarCanal, editarCanal, apagarCanal,
-    criarConvite, listarConvites, revogarConvite, usarConvite,
+    criarCanal, editarCanal, apagarCanal, ordenarCanais,
+    criarConvite, listarConvites, revogarConvite, usarConvite, listarBanidos, desbanir,
     verificarAcessoSala, donoDaSala,
     // usados pela presença
     todosUsuarios: () => dados.servidores.flatMap((s) => s.membros.map((m) => ({ usuario: m.usuario, nome: m.nome }))),

@@ -49,3 +49,17 @@ test('arrastar: o aviso "Solte o arquivo" nunca fica preso na tela', () => {
   assert.match(app, /if \(Date\.now\(\) - ultimoDragover > 500\) limparMarcasDeArrasto\(\)/);
   assert.match(app, /window\.addEventListener\('dragover', \(e\) => \{ if \(temArquivoNoArrasto\(e\)\) marcarArrastoAtivo\(\); \}, true\)/);
 });
+
+test('canais: arrastar pra mudar a ordem (só o dono, só com o mouse) e salvar no servidor', () => {
+  assert.match(app, /function ativarArrastoDeCanal\(item, canal, lista\) \{\s*if \(!servidorAtual\.souDono\) return;/);
+  assert.match(app, /e\.pointerType !== 'mouse'/);
+  assert.match(app, /if \(Math\.abs\(e\.clientY - a\.y\) < 6 && Math\.abs\(e\.clientX - a\.x\) < 6\) return;/); // clique continua abrindo o canal
+  assert.match(app, /await api\('PATCH', `\/servidores\/\$\{servidorId\}\/ordem-canais`, \{ ids \}\)/);
+  assert.match(app, /servidorAtual\.canais = antes; renderizarListaCanais\(\);/); // recusou: volta como estava
+  assert.match(app, /ativarArrastoDeCanal\(item, canal, listaTexto\)/);
+  assert.match(app, /ativarArrastoDeCanal\(item, canal, listaVoz\)/);
+});
+
+test('canais: soltar o botão fora da janela termina o arrasto (não fica grudado no mouse)', () => {
+  assert.match(app, /if \(\(e\.buttons & 1\) === 0\) \{ finalizarArrastoDeCanal\(false\); return; \}/);
+});

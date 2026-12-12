@@ -11,11 +11,27 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.16.4', titulo: 'Arrastar canais e mais',
+      itens: [
+        { i: '↕️', t: 'Mude a ordem dos canais arrastando', d: 'O dono do servidor agora pode mudar a ordem dos canais de texto e de voz: é só clicar, segurar e arrastar o canal pra cima ou pra baixo. Uma linha mostra onde ele vai ficar. A nova ordem aparece pra todo mundo do servidor.', c: 'Clique e segure num canal na lista da esquerda e arraste. Esc cancela.' },
+        { i: '➕', t: 'Barra da chamada mais limpa', d: 'Soundboard, sala de cinema e enviar arquivo agora ficam juntos no botão ➕ da barra da chamada. Na barra ficam só os que se usa toda hora: câmera, tela, som e membros.', c: 'Clique no ➕ na barra da chamada.' },
+        { i: '👥', t: 'Lista de membros que se ajusta à janela', d: 'Novo botão 👥 no canto de cima pra mostrar ou esconder a lista de membros, a qualquer hora (não só na chamada), e a escolha fica salva. Com a janela estreita, a lista se esconde sozinha pra sobrar espaço pro chat e pras transmissões.', c: 'Clique no 👥 no canto de cima, à direita.' },
+        { i: '🖥️', t: 'Transmissões sem congelar ao trocar de monitor', d: 'Ao arrastar o Estrivisor pra outro monitor assistindo transmissões, a imagem às vezes começava a travar ou ficava congelada. Agora elas continuam rodando, e se uma travar, o app destrava sozinho em poucos segundos.', c: 'Funciona sozinho.' },
+        { i: '🖼️', t: 'Foto no perfil das outras pessoas', d: 'Ao abrir o perfil de alguém, a foto não aparecia (só a inicial do nome). Agora aparece a foto da pessoa.', c: 'Funciona sozinho.' },
+      ]
+    },
+    {
+      versao: '3.16.3', titulo: 'Som duplicado corrigido',
+      itens: [
+        { i: '🔊', t: 'Voz de alguém tocando duas vezes', d: 'Às vezes a voz de alguém na chamada passava a tocar duplicada, com som de robô, e só voltava ao normal saindo e entrando no canal. Acontecia principalmente com o volume da pessoa acima de 100%. Não acontece mais.', c: 'Funciona sozinho.' },
+      ]
+    },
+    {
       versao: '3.16.2', titulo: 'Microfone mais firme',
       itens: [
-        { i: '🎙️', t: 'Microfone que desconecta e volta', d: 'Se o microfone desconectar sem querer (esbarrou no cabo, o USB piscou, o fone Bluetooth desligou), o Estrivisor agora espera ele voltar e religa sozinho na chamada. Antes ele podia ficar mudo até você sair e entrar de novo.', c: 'Funciona sozinho. Enquanto o microfone está fora, aparece um aviso.' },
-        { i: '🔗', t: 'Arrastar link não envia mais arquivo', d: 'Arrastar um link do navegador (ou uma imagem do próprio chat) pra janela do Estrivisor oferecia um "arquivo" pra todo mundo da chamada. Agora link não conta como arquivo: solto em cima do chat, ele vai pro campo de mensagem. E arquivo de verdade arrastado pra janela só é enviado depois que você confirma. O aviso "Solte o arquivo" também não fica mais preso cobrindo a tela.', c: 'Arraste o arquivo e clique em Enviar no cartão que aparece.' },
-        { i: '🤖', t: 'Fim da voz duplicada e "de robô"', d: 'Depois que o microfone voltava, às vezes a sua voz chegava duplicada ou com som de robô pra quem escutava. Era o app religando o microfone duas vezes ao mesmo tempo. Agora só existe um microfone e um filtro de ruído ligados por vez.', c: 'Se acontecer de novo: Configurações > Voz e áudio > "Copiar diagnóstico do microfone" e mande o texto.' },
+        { i: '🎙️', t: 'Microfone que desconecta e volta', d: 'Se o microfone desconectar sem querer (esbarrou no cabo, o USB piscou, o fone Bluetooth desligou), o Estrivisor espera ele voltar e religa sozinho, sem você precisar sair da chamada.', c: 'Funciona sozinho. Enquanto ele está desconectado, aparece um aviso.' },
+        { i: '🤖', t: 'Voz duplicada ou "de robô" corrigida', d: 'Depois que o microfone voltava, às vezes a voz chegava duplicada ou com som de robô pra quem estava ouvindo. Não acontece mais.', c: 'Funciona sozinho.' },
+        { i: '🔗', t: 'Arrastar link não envia mais arquivo', d: 'Arrastar um link pra janela do Estrivisor não oferece mais um "arquivo" pra quem está na chamada. Solto em cima do chat, o link vai pro campo de mensagem. Arquivos de verdade só são enviados depois que você confirma, e o aviso "Solte o arquivo" não fica mais preso na tela.', c: 'Arraste o arquivo e clique em Enviar no cartão que aparece.' },
       ]
     },
     {

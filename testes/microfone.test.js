@@ -78,3 +78,23 @@ test('app: uma recuperação só, espera o aparelho voltar e nunca dois microfon
   // saiu da chamada: desliga o filtro
   assert.match(app, /if \(processadorRuido\) \{ try \{ processadorRuido\.destroy\(\);/);
 });
+
+test('app: desmutar só desmuta (não remonta); remonta só com o aparelho encerrado ou microfone a mais', () => {
+  const app = ler('estrivisor-app.js');
+  const pegar = (nome) => /function NOME\(\) \{([\s\S]*?)\n\}/.source.replace('NOME', nome);
+  const corpoPub = new RegExp(pegar('publicacoesDoMicrofone')).exec(app)[1];
+  const corpoMorto = new RegExp(pegar('microfoneMorto')).exec(app)[1];
+  const montar = (pubs) => {
+    const roomVoz = { localParticipant: { audioTrackPublications: new Map(pubs.map((p, i) => [String(i), p])) } };
+    const LivekitClient = { Track: { Source: { Microphone: 'microphone' } } };
+    const publicacoesDoMicrofone = new Function('roomVoz', 'LivekitClient', corpoPub).bind(null, roomVoz, LivekitClient);
+    return new Function('publicacoesDoMicrofone', corpoMorto).bind(null, publicacoesDoMicrofone);
+  };
+  const mic = (estado, mudo) => ({ source: 'microphone', isMuted: mudo, track: { mediaStreamTrack: { readyState: estado, muted: false } } });
+  assert.strictEqual(montar([mic('live', true)])(), false);   // mudo por você/dono: só desmuta
+  assert.strictEqual(montar([mic('live', false)])(), false);
+  assert.strictEqual(montar([mic('ended', true)])(), true);   // aparelho caiu
+  assert.strictEqual(montar([mic('live', false), mic('live', false)])(), true); // dois microfones
+  assert.strictEqual(montar([])(), false);
+  assert.match(app, /if \(microfoneAtivo && microfoneMorto\(\)\) \{/);
+});

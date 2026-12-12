@@ -531,6 +531,91 @@ function adicionarControlesDeCanal(item, canal) {
     });
 }
 
+// ---------- Arrastar canais pra mudar a ordem (só o dono, como no Discord) ----------
+// Clica e segura num canal, arrasta pra cima ou pra baixo e solta: a linha colorida mostra onde ele vai
+// ficar. Canal de texto só muda de lugar entre os de texto, e de voz entre os de voz. A ordem fica salva
+// no servidor e aparece pra todo mundo. Só com o mouse (no celular o toque é pra rolar a lista).
+let arrastoCanal = null;
+let ignorarCliqueCanal = false;
+function ativarArrastoDeCanal(item, canal, lista) {
+    if (!servidorAtual.souDono) return;
+    item.dataset.canalId = canal.id;
+    item.classList.add('canal-arrastavel');
+    item.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.pointerType !== 'mouse' || e.target.closest('.btn-excluir-canal')) return;
+        arrastoCanal = { canal, lista, x: e.clientX, y: e.clientY, ativo: false, alvoId: null, depois: false };
+    });
+}
+function limparMarcasDoArrastoDeCanal() {
+    document.querySelectorAll('.canal-arrastando, .soltar-acima, .soltar-abaixo').forEach((el) => el.classList.remove('canal-arrastando', 'soltar-acima', 'soltar-abaixo'));
+    document.body.classList.remove('arrastando-canal');
+}
+window.addEventListener('pointermove', (e) => {
+    const a = arrastoCanal;
+    if (!a) return;
+    if ((e.buttons & 1) === 0) { finalizarArrastoDeCanal(false); return; } // soltou o botão fora da janela
+    if (!a.ativo) {
+        if (Math.abs(e.clientY - a.y) < 6 && Math.abs(e.clientX - a.x) < 6) return; // só um clique, não arrasto
+        a.ativo = true;
+        document.body.classList.add('arrastando-canal');
+    }
+    e.preventDefault();
+    // A lista pode ter sido redesenhada no meio do arrasto: procura os itens de novo a cada movimento.
+    const itens = [...a.lista.querySelectorAll(':scope > .item-canal')];
+    if (!itens.length) return;
+    limparMarcasDoArrastoDeCanal();
+    document.body.classList.add('arrastando-canal');
+    const meu = itens.find((it) => it.dataset.canalId === a.canal.id);
+    if (meu) meu.classList.add('canal-arrastando');
+    let alvo = itens.find((it) => { const r = it.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    let depois = false;
+    if (!alvo) { alvo = itens[itens.length - 1]; depois = true; }
+    a.alvoId = alvo.dataset.canalId;
+    a.depois = depois;
+    if (alvo !== meu) alvo.classList.add(depois ? 'soltar-abaixo' : 'soltar-acima');
+});
+function finalizarArrastoDeCanal(soltar) {
+    const a = arrastoCanal;
+    arrastoCanal = null;
+    if (!a) return;
+    limparMarcasDoArrastoDeCanal();
+    if (!a.ativo) return; // foi só um clique: deixa o clique abrir o canal normalmente
+    ignorarCliqueCanal = true; // o clique que vem logo depois de soltar não abre o canal
+    setTimeout(() => { ignorarCliqueCanal = false; }, 80);
+    if (!soltar || !a.alvoId || a.alvoId === a.canal.id) return;
+    const mesmos = servidorAtual.canais.filter((c) => c.tipo === a.canal.tipo).map((c) => c.id);
+    const sem = mesmos.filter((id) => id !== a.canal.id);
+    const posAlvo = sem.indexOf(a.alvoId);
+    if (posAlvo < 0) return;
+    sem.splice(posAlvo + (a.depois ? 1 : 0), 0, a.canal.id);
+    if (sem.join('|') === mesmos.join('|')) return; // soltou no mesmo lugar
+    salvarOrdemDosCanais(a.canal.tipo, sem);
+}
+window.addEventListener('pointerup', () => finalizarArrastoDeCanal(true));
+window.addEventListener('pointercancel', () => finalizarArrastoDeCanal(false));
+window.addEventListener('blur', () => finalizarArrastoDeCanal(false));
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && arrastoCanal) finalizarArrastoDeCanal(false); }, true);
+document.addEventListener('click', (e) => {
+    if (ignorarCliqueCanal && e.target.closest && e.target.closest('.item-canal')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+async function salvarOrdemDosCanais(tipo, novosDoTipo) {
+    const servidorId = servidorAtual.id;
+    const antes = servidorAtual.canais.slice();
+    const porId = new Map(antes.map((c) => [c.id, c]));
+    const textos = tipo === 'texto' ? novosDoTipo : antes.filter((c) => c.tipo === 'texto').map((c) => c.id);
+    const vozes = tipo === 'voz' ? novosDoTipo : antes.filter((c) => c.tipo === 'voz').map((c) => c.id);
+    const ids = [...textos, ...vozes];
+    servidorAtual.canais = ids.map((id) => porId.get(id)); // já mostra na ordem nova
+    renderizarListaCanais();
+    try {
+        await api('PATCH', `/servidores/${servidorId}/ordem-canais`, { ids });
+        if (servidorAtual.id === servidorId) await recarregarServidorAtual();
+    } catch (err) {
+        if (servidorAtual.id === servidorId) { servidorAtual.canais = antes; renderizarListaCanais(); }
+        mostrarNotificacao('Não consegui mudar a ordem dos canais: ' + err.message);
+    }
+}
+
 function renderizarListaCanais() {
     document.getElementById('nome-servidor-cabecalho').textContent = servidorAtual.nome;
 
@@ -548,6 +633,7 @@ function renderizarListaCanais() {
         item.innerHTML = `<span class="icone-canal">#</span><span>${escaparHtml(canal.nome)}</span>${pendentesLeitura ? `<span class="badge-nl">${pendentesLeitura > 99 ? '99+' : pendentesLeitura}</span>` : ''}`;
         item.addEventListener('click', () => entrarCanalTexto(canal));
         adicionarControlesDeCanal(item, canal);
+        ativarArrastoDeCanal(item, canal, listaTexto);
         listaTexto.appendChild(item);
     });
 
@@ -558,6 +644,7 @@ function renderizarListaCanais() {
         item.innerHTML = `<span class="icone-canal">🔊</span><span>${escaparHtml(canal.nome)}</span>${canal.aprovacao ? '<span class="cadeado">🔒</span>' : ''}`;
         item.addEventListener('click', () => entrarCanalVoz(canal));
         adicionarControlesDeCanal(item, canal);
+        ativarArrastoDeCanal(item, canal, listaVoz);
         listaVoz.appendChild(item);
 
         // Mostra quem está dentro desse canal de voz, mesmo sem estar
@@ -1449,7 +1536,9 @@ async function entrarCanalVoz(canal, { movido = false } = {}) {
         const sala = new LivekitClient.Room({
             // pixelDensity 'screen': pede a transmissão na resolução real da tela (conta o zoom do Windows),
             // então uma tela que você aumenta chega com mais detalhe, e a pequena não gasta à toa.
-            adaptiveStream: { pixelDensity: 'screen' }, dynacast: true,
+            // pauseVideoInBackground: false — não pausa as transmissões quando o Windows diz que a janela "sumiu"
+            // (acontece ao arrastar pra outro monitor); era uma das causas da imagem congelada.
+            adaptiveStream: { pixelDensity: 'screen', pauseVideoInBackground: false }, dynacast: true,
             audioCaptureDefaults: opcoesCapturaMicrofone(),
             publishDefaults: opcoesPublicacaoAudio(),
             audioOutput: prefsAudio.saidaId ? { deviceId: prefsAudio.saidaId } : undefined
@@ -1516,6 +1605,92 @@ async function entrarCanalVoz(canal, { movido = false } = {}) {
 
 // Todos os eventos da chamada. Cada um confere se ainda é a chamada atual (uma sala antiga
 // que está terminando de desconectar não pode mexer na tela).
+// ---------- Vigia das transmissões congeladas ----------
+// Ao mudar a janela de monitor (outra escala, outra placa de vídeo), uma transmissão às vezes parava de mostrar
+// imagens novas e ficava congelada até sair e entrar de novo. A cada 2 s o app compara três contadores de cada
+// transmissão: quadros que CHEGARAM pela internet, quadros DECODIFICADOS e quadros que apareceram na TELA.
+//   - chegando e decodificando, mas a tela parada  -> a imagem travou no vídeo: reconecta o vídeo na tela;
+//   - chegando, mas sem decodificar                -> o decodificador travou: pede a transmissão de novo;
+//   - nada chegando                                -> é tela parada (nada mudando) ou internet: não mexe.
+// Assim uma tela parada de verdade (um documento aberto, por exemplo) nunca é "destravada" à toa.
+const vigiaDoVideo = new WeakMap(); // <video> -> estado
+function prepararVigiaDoVideo(v) {
+    let q = vigiaDoVideo.get(v);
+    if (q) return q;
+    q = { tela: 0, telaAntes: 0, chegou: -1, decodificou: -1, parado: 0, ultimaAjuda: 0 };
+    vigiaDoVideo.set(v, q);
+    if (typeof v.requestVideoFrameCallback === 'function') {
+        const proximo = () => { q.tela++; if (v.srcObject) v.requestVideoFrameCallback(proximo); };
+        v.requestVideoFrameCallback(proximo);
+    }
+    return q;
+}
+function transmissoesAssistidas() {
+    if (!roomVoz) return [];
+    const lista = [];
+    roomVoz.remoteParticipants.forEach((p) => p.videoTrackPublications.forEach((pub) => {
+        const t = pub.track;
+        if (!t || !pub.isSubscribed || pub.isMuted) return;
+        (t.attachedElements || []).forEach((el) => {
+            // Transmissão que você escondeu, ou fora da tela, não desenha quadros: não é "travada".
+            if (el.tagName === 'VIDEO' && el.isConnected && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden') lista.push({ pub, track: t, el });
+        });
+    }));
+    return lista;
+}
+async function contadoresDaConexao(track) {
+    try {
+        const rel = typeof track.getRTCStatsReport === 'function' ? await track.getRTCStatsReport()
+            : (track.receiver ? await track.receiver.getStats() : null);
+        let r = null;
+        if (rel) rel.forEach((x) => { if (x.type === 'inbound-rtp' && (x.kind === 'video' || x.mediaType === 'video')) r = x; });
+        return r ? { chegou: r.framesReceived || 0, decodificou: r.framesDecoded || 0 } : null;
+    } catch (e) { return null; }
+}
+function religarVideoNaTela(el) {
+    const ms = el.srcObject;
+    if (!ms) return;
+    el.srcObject = null;
+    el.srcObject = ms;
+    el.play().catch(() => {});
+    const q = vigiaDoVideo.get(el);
+    if (q && typeof el.requestVideoFrameCallback === 'function') { const proximo = () => { q.tela++; if (el.srcObject) el.requestVideoFrameCallback(proximo); }; el.requestVideoFrameCallback(proximo); }
+}
+function pedirTransmissaoDeNovo(pub) {
+    try {
+        pub.setSubscribed(false);
+        setTimeout(() => { try { pub.setSubscribed(true); } catch (e) { /* saiu */ } }, 600);
+    } catch (e) { /* saiu */ }
+}
+let vigiaRodando = false;
+setInterval(async () => {
+    if (document.hidden || vigiaRodando) return; // minimizada/na bandeja: não há o que mostrar
+    vigiaRodando = true;
+    try {
+        const agora = Date.now();
+        for (const { pub, track, el } of transmissoesAssistidas()) {
+            const q = prepararVigiaDoVideo(el);
+            const c = await contadoresDaConexao(track);
+            if (!c) continue;
+            const mostrou = q.tela !== q.telaAntes;
+            const chegou = q.chegou >= 0 && c.chegou > q.chegou;
+            const decodificou = q.decodificou >= 0 && c.decodificou > q.decodificou;
+            q.telaAntes = q.tela; q.chegou = c.chegou; q.decodificou = c.decodificou;
+            if (mostrou || !chegou) { q.parado = 0; continue; } // tudo bem, ou não chegou nada (tela parada)
+            q.parado += 2000;
+            if (q.parado < 6000 || agora - q.ultimaAjuda < 15000) continue;
+            q.parado = 0; q.ultimaAjuda = agora;
+            if (decodificou) { console.info('[transmissão] imagem travada na tela: religando o vídeo'); religarVideoNaTela(el); }
+            else { console.info('[transmissão] decodificador travado: pedindo a transmissão de novo'); pedirTransmissaoDeNovo(pub); }
+        }
+    } finally { vigiaRodando = false; }
+}, 2000);
+// A janela voltou a aparecer: garante que nenhum vídeo ficou pausado.
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    transmissoesAssistidas().forEach(({ el }) => { if (el.paused) el.play().catch(() => {}); });
+});
+
 function registrarEventosDaVoz(sala) {
     const E = LivekitClient.RoomEvent;
     const atual = () => sala === roomVoz;
@@ -1527,10 +1702,15 @@ function registrarEventosDaVoz(sala) {
             adicionarTile(track.sid, el, participante.name || participante.identity, false, { identidade: participante.identity, origem: track.source === LivekitClient.Track.Source.ScreenShare ? 'tela' : 'camera' });
             avisarQueEstouVendo('entrou', participante.identity, track.source === LivekitClient.Track.Source.ScreenShare ? 'tela' : 'camera');
         } else if (track.kind === 'audio') {
-            const el = track.attach();
+            // Mesma trilha "chegando" de novo (acontece depois de uma reconexão): reaproveita o elemento que já
+            // existe. Antes criava outro, e a pessoa passava a tocar duas vezes até sair e entrar na chamada.
             const tipo = tipoDeAudio(track, publication);
             garantirEntradaAudio(participante.identity);
-            elementosAudioPorIdentidade.get(participante.identity)[tipo].add(el);
+            const conjunto = elementosAudioPorIdentidade.get(participante.identity)[tipo];
+            const jaTem = (track.attachedElements || []).filter((x) => conjunto.has(x));
+            const el = jaTem[0] || track.attach();
+            (track.attachedElements || []).slice().forEach((x) => { if (x !== el) { track.detach(x); conjunto.delete(x); desfazerReforco(x); } });
+            conjunto.add(el);
             aplicarAudioDePessoa(participante.identity);
         }
         atualizarListaMembros();
@@ -2599,8 +2779,9 @@ async function alternarMicrofone(btn) {
         await naFilaDoMicrofone(async () => {
             if (!vozConectada()) return;
             const lp = roomVoz.localParticipant;
-            if (microfoneAtivo && publicacoesDoMicrofone().length && !microfoneFuncionando()) {
+            if (microfoneAtivo && microfoneMorto()) {
                 // O microfone tinha caído e ficou "morto" na chamada: em vez de só desmutar o morto, monta um novo.
+                // (Só mudo — por você ou pelo dono do servidor — não conta: aí é só desmutar, sem remontar.)
                 await tirarMicrofonesDaChamada();
             }
             const opcoes = microfoneAtivo ? opcoesCapturaMicrofone() : undefined;
@@ -2722,6 +2903,27 @@ function desfazerReforco(el) {
     try { r.fonte.disconnect(); r.ganho.disconnect(); } catch (e) { /* já saiu */ }
     if (!reforcos.size && contextoReforco) { contextoReforco.close().catch(() => {}); contextoReforco = null; limitadorReforco = null; }
 }
+// O LiveKit, ao religar o áudio de alguém (reconexão, troca de trilha), DESMUTA o elemento de áudio por conta
+// própria. Com o reforço ligado, aí o som saía duas vezes: pelo elemento (100%) e pelo reforço, com um
+// atrasinho entre os dois (voz duplicada, com cara de robô). Agora:
+//   - se alguém desmutar um elemento reforçado, ele é mutado de novo na hora;
+//   - a cada 2 s, os reforçados são conferidos (trilha trocada = refaz o reforço).
+let vigiaReforcos = null;
+function vigiarElementoReforcado(el) {
+    if (!el.__vigiaReforco) {
+        el.__vigiaReforco = () => { if (reforcos.has(el) && !el.muted) el.muted = true; };
+        el.addEventListener('volumechange', el.__vigiaReforco);
+    }
+    if (!vigiaReforcos) {
+        vigiaReforcos = setInterval(() => {
+            if (!reforcos.size) { clearInterval(vigiaReforcos); vigiaReforcos = null; return; }
+            [...reforcos.entries()].forEach(([elem, r]) => {
+                if (!elem.isConnected && !elem.srcObject) { desfazerReforco(elem); return; }
+                aplicarVolumeNoElemento(elem, r.porcento, false);
+            });
+        }, 2000);
+    }
+}
 function aplicarVolumeNoElemento(el, porcento, mudo) {
     const ganho = ganhoDoVolume(porcento);
     const stream = el.srcObject;
@@ -2733,19 +2935,24 @@ function aplicarVolumeNoElemento(el, porcento, mudo) {
         return;
     }
     let r = reforcos.get(el);
+    const trilha = stream.getAudioTracks()[0];
     try {
-        if (!r || r.stream !== stream) {
+        // Refaz o reforço se a trilha mudou: o LiveKit troca a trilha DENTRO do mesmo MediaStream quando
+        // reconecta, e o reforço antigo ficava preso na trilha velha.
+        if (!r || r.stream !== stream || r.trilha !== trilha || trilha.readyState === 'ended') {
             desfazerReforco(el);
             const ctx = pegarContextoReforco();
-            const fonte = ctx.createMediaStreamSource(stream);
+            const fonte = ctx.createMediaStreamSource(new MediaStream([trilha]));
             const no = ctx.createGain();
             fonte.connect(no); no.connect(limitadorReforco);
-            r = { fonte, ganho: no, stream };
+            r = { fonte, ganho: no, stream, trilha };
             reforcos.set(el, r);
         }
+        r.porcento = porcento;
         r.ganho.gain.setTargetAtTime(ganho, r.ganho.context.currentTime, 0.03);
         el.volume = 1;
         el.muted = true; // o som sai pelo reforço (sem isso, tocaria duas vezes)
+        vigiarElementoReforcado(el);
     } catch (e) {
         // Sem Web Audio: fica no máximo normal (100%).
         desfazerReforco(el);
@@ -2839,12 +3046,29 @@ document.getElementById('btn-tela-rodape').addEventListener('click', async () =>
 });
 
 // ---------- Mostrar/esconder coluna de membros ----------
-document.getElementById('btn-membros-rodape').addEventListener('click', () => {
-    const coluna = document.querySelector('.coluna-membros');
-    const escondida = coluna.style.display === 'none';
-    coluna.style.display = escondida ? '' : 'none';
-    document.getElementById('btn-membros-rodape').classList.toggle('ativo', escondida);
-});
+// Botão 👥 no canto de cima (sempre) e na barra da chamada. A escolha fica salva. Sem escolha salva, a lista
+// some sozinha com a janela estreita (menos de 1100 px), pra sobrar espaço pro chat e pras transmissões.
+// No celular a lista é a gaveta da direita: lá nada disso vale.
+const CHAVE_MEMBROS = 'estrivisor_membros';
+const LARGURA_MINIMA_MEMBROS = 1100;
+function ehCelular() { return document.documentElement.classList.contains('celular') || document.body.classList.contains('celular'); }
+function escolhaMembros() { try { return localStorage.getItem(CHAVE_MEMBROS); } catch (e) { return null; } }
+function aplicarVisibilidadeMembros() {
+    if (ehCelular()) { document.body.classList.remove('membros-escondidos'); return; }
+    const escolha = escolhaMembros();
+    const esconder = escolha === 'esconder' || (escolha !== 'mostrar' && window.innerWidth < LARGURA_MINIMA_MEMBROS);
+    document.body.classList.toggle('membros-escondidos', esconder);
+    ['btn-membros-rodape', 'btn-membros-topo'].forEach((id) => { const b = document.getElementById(id); if (b) { b.classList.toggle('ativo', !esconder); b.setAttribute('aria-pressed', String(!esconder)); } });
+}
+function alternarMembros() {
+    const vaiEsconder = !document.body.classList.contains('membros-escondidos');
+    try { localStorage.setItem(CHAVE_MEMBROS, vaiEsconder ? 'esconder' : 'mostrar'); } catch (e) { /* só nesta sessão */ }
+    aplicarVisibilidadeMembros();
+}
+document.getElementById('btn-membros-rodape').addEventListener('click', alternarMembros);
+{ const b = document.getElementById('btn-membros-topo'); if (b) b.addEventListener('click', alternarMembros); }
+window.addEventListener('resize', () => { if (!escolhaMembros()) aplicarVisibilidadeMembros(); });
+aplicarVisibilidadeMembros();
 
 // ---------- Soundboard (sons gerados na hora, sem arquivos externos) ----------
 document.getElementById('btn-soundboard-rodape').addEventListener('click', () => {
@@ -4919,7 +5143,9 @@ function desenharPerfil(d) {
     const P = window.Perfil;
     document.getElementById('perfil-nome').textContent = d.perfil.nome;
     document.getElementById('perfil-desde').textContent = 'No Estrivisor desde ' + new Date(d.perfil.desde).toLocaleDateString('pt-BR') + (d.perfil.meu && d.perfil.privado ? ' · perfil privado' : '');
-    aplicarAvatar(document.getElementById('perfil-avatar'), d.perfil.usuario, d.perfil.nome, urlAvatarSegura(d.perfil.avatar));
+    // Servidor antigo (sem a foto no perfil): usa a foto que o app já conhece de quem está online.
+    const fotoConhecida = (presencaParticipantes.get(d.perfil.usuario) || {}).avatar;
+    aplicarAvatar(document.getElementById('perfil-avatar'), d.perfil.usuario, d.perfil.nome, urlAvatarSegura(d.perfil.avatar) || urlAvatarSegura(fotoConhecida));
     document.getElementById('perfil-resumo').style.display = d.perfil.meu ? '' : 'none';
     document.getElementById('perfil-status').style.display = d.perfil.meu ? '' : 'none';
     const corpo = document.getElementById('perfil-corpo');
@@ -6117,7 +6343,14 @@ document.getElementById('slider-fundo-desfoque').addEventListener('input', (even
     const grupoSons = document.getElementById('grupo-sons');
     if (grupoSons) {
         const conteudoSons = grupoSons.querySelector(':scope > .secao-config');
-        if (conteudoSons) destino('cfg-painel-som').appendChild(conteudoSons);
+        if (conteudoSons) {
+            // Título igual ao das outras partes da aba (antes o bloco começava sem título, colado nas opções do celular).
+            const titulo = document.createElement('div');
+            titulo.className = 'cfg-grupo-titulo';
+            titulo.textContent = 'Sons do app';
+            destino('cfg-painel-som').appendChild(titulo);
+            destino('cfg-painel-som').appendChild(conteudoSons);
+        }
         grupoSons.remove();
     }
     document.querySelectorAll('#aba-visual > .grupo-config, #aba-visual > .secao-config').forEach((el) => destino('cfg-painel-aparencia').appendChild(el));
@@ -6299,7 +6532,7 @@ function enviarCinema(tipo, campos, destino) {
     if (destino) opcoes.destinationIdentities = Array.isArray(destino) ? destino : [destino];
     roomVoz.localParticipant.sendText(window.Cinema.criarMensagem(tipo, campos), opcoes).catch(() => {});
 }
-function atualizarBotaoCinema() { elCinema('btn-cinema-rodape').classList.toggle('ativo', !!cinema); }
+function atualizarBotaoCinema() { elCinema('btn-cinema-rodape').classList.toggle('ativo', !!cinema); if (typeof atualizarBotaoMais === 'function') atualizarBotaoMais(); }
 function atualizarTempoCinema() {
     const v = elCinema('cinema-video');
     elCinema('cinema-tempo').textContent = `${window.Cinema.formatarTempo(v.currentTime)} / ${window.Cinema.formatarTempo(v.duration)}`;
@@ -6670,6 +6903,31 @@ function aoSairParticipanteArquivos(identidade) {
 }
 
 document.getElementById('btn-arquivo-rodape').addEventListener('click', () => document.getElementById('entrada-arquivo').click());
+
+// ---------- "➕ Mais" na barra da chamada ----------
+// Soundboard, sala de cinema e enviar arquivo ficam num menu: a barra mostra só o que se usa toda hora
+// (câmera, tela, som, membros). Os botões antigos continuam existindo (escondidos): o menu só aperta eles.
+function atualizarBotaoMais() {
+    const b = document.getElementById('btn-mais-rodape');
+    if (!b) return;
+    const sbAberto = document.getElementById('painel-soundboard').style.display === 'flex';
+    b.classList.toggle('ativo', Boolean(cinema) || sbAberto);
+}
+// O soundboard pode ser fechado por outros caminhos (✕ dele, sair da chamada): o "➕" acompanha.
+new MutationObserver(atualizarBotaoMais).observe(document.getElementById('painel-soundboard'), { attributes: true, attributeFilter: ['style'] });
+document.getElementById('btn-mais-rodape').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    const sbAberto = document.getElementById('painel-soundboard').style.display === 'flex';
+    abrirMenu(r.left, r.top, () => ({
+        cabecalho: 'Mais na chamada',
+        itens: [
+            { id: 'soundboard', rotulo: sbAberto ? '🔈 Fechar o soundboard' : '🔈 Soundboard', dica: 'Tocar sons pra todo mundo da chamada', acao: () => { document.getElementById('btn-soundboard-rodape').click(); atualizarBotaoMais(); } },
+            ...(ehCelular() ? [] : [{ id: 'cinema', rotulo: cinema ? '🎬 Sala de cinema (aberta)' : '🎬 Sala de cinema', dica: 'Assistir um vídeo junto, em sincronia', acao: () => { document.getElementById('btn-cinema-rodape').click(); atualizarBotaoMais(); } }]),
+            { id: 'arquivo', rotulo: '📎 Enviar arquivo', dica: 'Pra quem está na chamada (ou arraste o arquivo pra janela)', acao: () => document.getElementById('btn-arquivo-rodape').click() },
+        ]
+    }));
+});
 document.getElementById('entrada-arquivo').addEventListener('change', (e) => { const l = Array.from(e.target.files || []); e.target.value = ''; if (l.length) oferecerArquivos(l); });
 // Arrastar arquivo para a janela: sempre impede o Electron de abrir o arquivo no lugar do app.
 // Arrastar um LINK (do navegador, de outro monitor ou do próprio app) não é mandar arquivo: no Windows,
@@ -7329,6 +7587,14 @@ function microfoneFuncionando() {
     const pub = pubs[0];
     const mst = pub.track && pub.track.mediaStreamTrack;
     return Boolean(mst && mst.readyState === 'live' && !mst.muted && !pub.isMuted);
+}
+// O aparelho do microfone da chamada acabou (desconectou e não voltou)? Mudo NÃO é morto.
+function microfoneMorto() {
+    const pubs = publicacoesDoMicrofone();
+    if (pubs.length > 1) return true; // sobrou microfone a mais: refaz
+    if (!pubs.length) return false;
+    const mst = pubs[0].track && pubs[0].track.mediaStreamTrack;
+    return !mst || mst.readyState === 'ended';
 }
 async function microfoneConectado(id) {
     try { return (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'audioinput' && d.deviceId === id); }
@@ -9182,8 +9448,8 @@ function lerArquivoBase64(arquivo) {
 }
 // Confere pelo conteúdo e devolve "data:tipo;base64,..." com o tipo certo (ou null).
 async function arquivoDeSusto(arquivo, tipo) {
-    const max = tipo === 'imagem' ? 3 * 1024 * 1024 : 2 * 1024 * 1024;
-    if (arquivo.size > max) throw new Error(tipo === 'imagem' ? 'A imagem pode ter até 3 MB.' : 'O som pode ter até 2 MB.');
+    const max = 10 * 1024 * 1024; // imagem (GIF) e som: até 10 MB cada
+    if (arquivo.size > max) throw new Error(tipo === 'imagem' ? 'A imagem pode ter até 10 MB.' : 'O som pode ter até 10 MB.');
     const url = await lerArquivoBase64(arquivo);
     const base64 = url.slice(url.indexOf(',') + 1);
     const b = atob(base64.slice(0, 24));
@@ -9204,6 +9470,39 @@ async function arquivoDeSusto(arquivo, tipo) {
     return { dataUrl: `data:${mime};base64,${base64}`, base64 };
 }
 
+// ---------- Presets de susto ----------
+// Sustos prontos (imagem + som) guardados NESTE computador, pra mandar de novo com um clique.
+// Ficam no banco local do app (IndexedDB): cada um pode ter até 5 MB, grande demais pro localStorage.
+const LIMITE_PRESETS_SUSTO = 30;
+const BancoSustos = (() => {
+    let banco = null;
+    const abrir = () => banco ? Promise.resolve(banco) : new Promise((ok, falhou) => {
+        const r = indexedDB.open('estrivisor-sustos', 1);
+        r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('presets')) r.result.createObjectStore('presets', { keyPath: 'id' }); };
+        r.onsuccess = () => { banco = r.result; ok(banco); };
+        r.onerror = () => falhou(r.error || new Error('Não consegui abrir os presets.'));
+    });
+    const fazer = async (modo, acao) => {
+        const b = await abrir();
+        return new Promise((ok, falhou) => {
+            const t = b.transaction('presets', modo);
+            const pedido = acao(t.objectStore('presets'));
+            t.oncomplete = () => ok(pedido ? pedido.result : undefined);
+            t.onerror = () => falhou(t.error || new Error('Não consegui salvar o preset.'));
+            t.onabort = () => falhou(t.error || new Error('Sem espaço pra salvar o preset.'));
+        });
+    };
+    // Só volta o que é válido (imagem/som no formato certo, nome curto): nada estranho entra no susto.
+    const valido = (p) => p && typeof p.id === 'string' && typeof p.nome === 'string' && typeof p.imagem === 'string' && SUSTO_IMAGEM.test(p.imagem)
+        && (p.som === null || (typeof p.som === 'string' && SUSTO_SOM.test(p.som)));
+    return {
+        listar: async () => ((await fazer('readonly', (st) => st.getAll())) || []).filter(valido).sort((a, b) => (a.criadoEm || 0) - (b.criadoEm || 0)),
+        salvar: (p) => fazer('readwrite', (st) => st.put(p)),
+        apagar: (id) => fazer('readwrite', (st) => st.delete(id)),
+    };
+})();
+const base64DoDataUrl = (url) => url.slice(url.indexOf(',') + 1);
+
 function abrirEnviarSusto(pessoa) {
     document.querySelectorAll('#janela-susto').forEach((x) => x.remove());
     const fundo = document.createElement('div');
@@ -9216,9 +9515,15 @@ function abrirEnviarSusto(pessoa) {
         <div class="cartao-ligacao cartao-susto">
             <div class="ligacao-nome">😱 Susto para <span class="susto-alvo"></span></div>
             <div class="ligacao-sub">A imagem aparece em tela cheia, por cima de tudo, por alguns segundos (ou pelo tempo do som, até 8 s). A pessoa pode desligar os sustos nas configurações dela.</div>
-            <label class="susto-campo">🖼️ Imagem (PNG, JPG, GIF ou WebP, até 3 MB)<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="susto-imagem"></label>
-            <label class="susto-campo">🔊 Som (opcional: MP3, OGG ou WAV, até 2 MB)<input type="file" accept="audio/mpeg,audio/ogg,audio/wav,.mp3,.ogg,.wav" class="susto-som"></label>
+            <div class="susto-presets-titulo">⭐ Meus sustos salvos <span class="susto-presets-dica">(clique pra usar)</span></div>
+            <div class="susto-presets" role="list"></div>
+            <label class="susto-campo">🖼️ Imagem (PNG, JPG, GIF ou WebP, até 10 MB)<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="susto-imagem"></label>
+            <label class="susto-campo">🔊 Som (opcional: MP3, OGG ou WAV, até 10 MB)<input type="file" accept="audio/mpeg,audio/ogg,audio/wav,.mp3,.ogg,.wav" class="susto-som"></label>
             <img class="susto-previa" alt="Prévia da imagem" hidden>
+            <div class="susto-salvar" hidden>
+                <input type="text" class="susto-nome-preset" maxlength="30" placeholder="Nome do preset (ex.: grito do Chucky)">
+                <button type="button" class="susto-salvar-btn">💾 Salvar</button>
+            </div>
             <div class="susto-erro" role="alert"></div>
             <div class="ligacao-botoes">
                 <button type="button" class="btn-ligacao susto-testar">👀 Testar em mim</button>
@@ -9228,9 +9533,70 @@ function abrirEnviarSusto(pessoa) {
         </div>`;
     fundo.querySelector('.susto-alvo').textContent = pessoa.nome;
     document.body.appendChild(fundo);
-    let imagem = null, som = null;
+    let imagem = null, som = null, presetEscolhido = null;
     const erro = fundo.querySelector('.susto-erro');
     const previa = fundo.querySelector('.susto-previa');
+    const gradePresets = fundo.querySelector('.susto-presets');
+    const caixaSalvar = fundo.querySelector('.susto-salvar');
+    const nomePreset = fundo.querySelector('.susto-nome-preset');
+    const campoImagem = fundo.querySelector('.susto-imagem');
+    const campoSom = fundo.querySelector('.susto-som');
+    // "Salvar como preset" só aparece com uma imagem escolhida que ainda não é um preset.
+    const atualizarSalvar = () => { caixaSalvar.hidden = !imagem || Boolean(presetEscolhido); };
+    async function desenharPresets() {
+        let lista = [];
+        try { lista = await BancoSustos.listar(); } catch (e) { /* sem banco: só o envio normal */ }
+        gradePresets.replaceChildren();
+        fundo.querySelector('.susto-presets-titulo').hidden = !lista.length;
+        gradePresets.hidden = !lista.length;
+        lista.forEach((p) => {
+            const item = document.createElement('div');
+            item.className = 'susto-preset' + (presetEscolhido === p.id ? ' escolhido' : '');
+            item.setAttribute('role', 'listitem');
+            item.tabIndex = 0;
+            item.title = p.nome + (p.som ? ' (com som)' : '');
+            const img = document.createElement('img'); img.alt = ''; img.src = p.imagem;
+            const nome = document.createElement('span'); nome.className = 'susto-preset-nome'; nome.textContent = (p.som ? '🔊 ' : '') + p.nome;
+            const apagar = document.createElement('button');
+            apagar.type = 'button'; apagar.className = 'susto-preset-apagar'; apagar.textContent = '✕'; apagar.title = 'Apagar este preset';
+            apagar.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (apagar.dataset.confirmar !== '1') { apagar.dataset.confirmar = '1'; apagar.textContent = 'Apagar?'; apagar.classList.add('confirmar'); setTimeout(() => { if (apagar.isConnected) { apagar.dataset.confirmar = ''; apagar.textContent = '✕'; apagar.classList.remove('confirmar'); } }, 3000); return; }
+                try { await BancoSustos.apagar(p.id); if (presetEscolhido === p.id) presetEscolhido = null; atualizarSalvar(); desenharPresets(); }
+                catch (err) { erro.textContent = err.message; }
+            });
+            const usar = () => {
+                erro.textContent = '';
+                imagem = { dataUrl: p.imagem, base64: base64DoDataUrl(p.imagem) };
+                som = p.som ? { dataUrl: p.som, base64: base64DoDataUrl(p.som) } : null;
+                presetEscolhido = p.id;
+                campoImagem.value = ''; campoSom.value = '';
+                previa.src = p.imagem; previa.hidden = false;
+                atualizarSalvar();
+                gradePresets.querySelectorAll('.susto-preset').forEach((x) => x.classList.toggle('escolhido', x === item));
+            };
+            item.addEventListener('click', usar);
+            item.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); usar(); } });
+            item.append(img, nome, apagar);
+            gradePresets.appendChild(item);
+        });
+    }
+    desenharPresets();
+    fundo.querySelector('.susto-salvar-btn').addEventListener('click', async () => {
+        if (!imagem) return;
+        const nome = nomePreset.value.replace(/\s+/g, ' ').trim().slice(0, 30);
+        if (!nome) { erro.textContent = 'Dê um nome pro preset.'; nomePreset.focus(); return; }
+        try {
+            const atuais = await BancoSustos.listar();
+            if (atuais.length >= LIMITE_PRESETS_SUSTO) { erro.textContent = `Você já tem ${LIMITE_PRESETS_SUSTO} presets. Apague algum pra salvar outro.`; return; }
+            const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+            await BancoSustos.salvar({ id, nome, imagem: imagem.dataUrl, som: som ? som.dataUrl : null, criadoEm: Date.now() });
+            presetEscolhido = id; nomePreset.value = ''; erro.textContent = '';
+            atualizarSalvar(); desenharPresets();
+            mostrarNotificacao(`Preset "${nome}" salvo neste computador.`, 'info');
+        } catch (err) { erro.textContent = err.message; }
+    });
+    nomePreset.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fundo.querySelector('.susto-salvar-btn').click(); } });
     const fechar = () => { fundo.remove(); document.removeEventListener('keydown', tecla, true); };
     const tecla = (e) => { if (e.key === 'Escape') { e.stopPropagation(); fechar(); } };
     document.addEventListener('keydown', tecla, true);
@@ -9238,17 +9604,21 @@ function abrirEnviarSusto(pessoa) {
     fundo.addEventListener('click', (e) => { if (e.target === fundo) fechar(); });
     fundo.querySelector('.susto-imagem').addEventListener('change', async (e) => {
         erro.textContent = ''; imagem = null; previa.hidden = true;
+        presetEscolhido = null; gradePresets.querySelectorAll('.escolhido').forEach((x) => x.classList.remove('escolhido'));
         const f = e.target.files && e.target.files[0];
-        if (!f) return;
+        if (!f) { atualizarSalvar(); return; }
         try { imagem = await arquivoDeSusto(f, 'imagem'); previa.src = imagem.dataUrl; previa.hidden = false; }
         catch (err) { erro.textContent = err.message; e.target.value = ''; }
+        atualizarSalvar();
     });
     fundo.querySelector('.susto-som').addEventListener('change', async (e) => {
         erro.textContent = ''; som = null;
+        if (presetEscolhido) { presetEscolhido = null; gradePresets.querySelectorAll('.escolhido').forEach((x) => x.classList.remove('escolhido')); } // virou um susto novo (pode salvar)
         const f = e.target.files && e.target.files[0];
-        if (!f) return;
+        if (!f) { atualizarSalvar(); return; }
         try { som = await arquivoDeSusto(f, 'som'); }
         catch (err) { erro.textContent = err.message; e.target.value = ''; }
+        atualizarSalvar();
     });
     fundo.querySelector('.susto-testar').addEventListener('click', () => {
         if (!imagem) { erro.textContent = 'Escolha uma imagem primeiro.'; return; }
