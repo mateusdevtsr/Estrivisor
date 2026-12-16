@@ -9,6 +9,6 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "livekit-server-sdk": "^2.6.0"
+    "livekit-server-sdk": "^2.20.2"
   }
 }

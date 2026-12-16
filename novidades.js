@@ -11,6 +11,12 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.16.5', titulo: 'Voz e tela atualizadas',
+      itens: [
+        { i: '🔧', t: 'Base da voz e da tela atualizada', d: 'A parte do app que cuida da voz e das transmissões de tela foi atualizada pra versão mais nova, com várias correções de estabilidade. As atualizações automáticas do app também ficaram mais seguras.', c: 'Funciona sozinho.' },
+      ]
+    },
+    {
       versao: '3.16.4', titulo: 'Arrastar canais e mais',
       itens: [
         { i: '↕️', t: 'Mude a ordem dos canais arrastando', d: 'O dono do servidor agora pode mudar a ordem dos canais de texto e de voz: é só clicar, segurar e arrastar o canal pra cima ou pra baixo. Uma linha mostra onde ele vai ficar. A nova ordem aparece pra todo mundo do servidor.', c: 'Clique e segure num canal na lista da esquerda e arraste. Esc cancela.' },

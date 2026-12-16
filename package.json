@@ -1,7 +1,7 @@
 {
   "name": "estrivisor",
   "productName": "Estrivisor",
-  "version": "3.16.4",
+  "version": "3.16.5",
   "description": "Estrivisor — voz, chat e compartilhamento de tela entre amigos",
   "author": "mateusdevtsr",
   "license": "UNLICENSED",
@@ -16,7 +16,7 @@
     "discord-rpc": "^4.0.1",
     "dotenv": "^16.4.5",
     "electron-updater": "^6.8.11",
-    "livekit-client": "^2.5.0"
+    "livekit-client": "^2.26.3"
   },
   "devDependencies": {
     "electron": "^44.0.0",
