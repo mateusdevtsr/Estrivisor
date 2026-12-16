@@ -1,0 +1,172 @@
+'use strict';
+// ============================================================
+// Prévia de links: o SERVIDOR abre a página, lê só o título/descrição e devolve um resumo.
+// (O app de quem lê nunca encosta no site: o IP dela não vaza pro dono do link.)
+//
+// Como este servidor roda numa rede de casa, o maior risco é alguém mandar um link que
+// aponte pra dentro dela (roteador, outros aparelhos, o próprio servidor). Por isso:
+//  - só http/https, portas 80 e 443, sem usuário/senha no endereço;
+//  - o endereço é conferido na hora de conectar (a conexão usa o IP já conferido, sem brecha
+//    pra "troca de DNS") e qualquer IP privado/local é recusado;
+//  - cada redirecionamento passa pela mesma conferência (no máximo 3);
+//  - só lê HTML, até 300 KB, com limite de 4 segundos;
+//  - nada de imagem: só texto (título, descrição, nome do site).
+// ============================================================
+const dns = require('dns');
+const net = require('net');
+const http = require('http');
+const https = require('https');
+
+const LIMITE_BYTES = 300 * 1024;
+const TEMPO_MS = 4000;
+const MAX_REDIRECIONAMENTOS = 3;
+const CACHE_OK_MS = 60 * 60 * 1000;
+const CACHE_FALHA_MS = 10 * 60 * 1000;
+const CACHE_MAX = 300;
+
+function ipv4Privado(ip) {
+  const p = ip.split('.').map(Number);
+  const [a, b, c] = p;
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19));
+}
+function ipPrivado(ip) {
+  if (net.isIPv4(ip)) return ipv4Privado(ip);
+  if (net.isIPv6(ip)) {
+    const x = ip.toLowerCase();
+    const mapeado = /^(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/.exec(x);
+    if (mapeado) return ipv4Privado(mapeado[1]);
+    if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(x)) return true; // IPv4 escondido em hexa: não vale o risco
+    if (x === '::' || x === '::1') return true;
+    return /^(fc|fd|fe[89ab]|ff)/.test(x) || x.startsWith('64:ff9b:') || x.startsWith('2001:db8');
+  }
+  return true; // não é um IP que a gente entende: recusa
+}
+
+function urlPermitida(texto) {
+  let u;
+  try { u = new URL(texto); } catch (e) { return null; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (u.username || u.password) return null;
+  if (u.port && u.port !== '80' && u.port !== '443') return null;
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (!host || (net.isIP(host) && ipPrivado(host))) return null;
+  if (!host.includes('.') && !net.isIP(host)) return null; // "roteador", "servidor" etc.
+  return u;
+}
+
+const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+function decodificar(t) {
+  return String(t || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : '';
+    }
+    return Object.prototype.hasOwnProperty.call(ENTIDADES, e.toLowerCase()) ? ENTIDADES[e.toLowerCase()] : m;
+  });
+}
+const PERIGOSOS = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+function limpar(t, max) {
+  return decodificar(t).replace(PERIGOSOS, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+// Lê os <meta> e o <title> do começo do HTML.
+function extrairMeta(html) {
+  const cabeca = String(html || '').slice(0, LIMITE_BYTES);
+  const metas = {};
+  for (const m of cabeca.matchAll(/<meta\s+([^>]+?)\/?>/gi)) {
+    const attrs = {};
+    for (const a of m[1].matchAll(/([a-z:\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) attrs[a[1].toLowerCase()] = a[2] !== undefined ? a[2] : a[3];
+    const chave = (attrs.property || attrs.name || '').toLowerCase();
+    if (chave && attrs.content !== undefined && metas[chave] === undefined) metas[chave] = attrs.content;
+  }
+  const t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(cabeca);
+  return {
+    titulo: limpar(metas['og:title'] || metas['twitter:title'] || (t && t[1]) || '', 120),
+    descricao: limpar(metas['og:description'] || metas['twitter:description'] || metas.description || '', 220),
+    site: limpar(metas['og:site_name'] || '', 60),
+  };
+}
+
+function baixarHtml(url, { permitirPrivado, lookup }, restantes) {
+  return new Promise((resolve, reject) => {
+    const cliente = url.protocol === 'https:' ? https : http;
+    const lookupSeguro = (host, opcoes, cb) => {
+      lookup(host, { all: true }, (err, enderecos) => {
+        if (err) return cb(err);
+        const lista = Array.isArray(enderecos) ? enderecos : [{ address: enderecos, family: 4 }];
+        if (!lista.length) return cb(new Error('sem endereço'));
+        if (!permitirPrivado && lista.some((e) => ipPrivado(e.address))) return cb(new Error('endereço não permitido'));
+        if (opcoes && opcoes.all) return cb(null, lista);
+        return cb(null, lista[0].address, lista[0].family);
+      });
+    };
+    const req = cliente.request(url, {
+      method: 'GET', lookup: lookupSeguro, timeout: TEMPO_MS,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EstrivisorPrevia/1.0)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5' },
+    }, (res) => {
+      const prazo = setTimeout(() => { req.destroy(new Error('demorou')); }, TEMPO_MS + 1000);
+      const fim = (fn, v) => { clearTimeout(prazo); fn(v); };
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        if (restantes <= 0) return fim(reject, new Error('redirecionamentos demais'));
+        let prox;
+        try { prox = new URL(res.headers.location, url); } catch (e) { return fim(reject, new Error('redirecionamento inválido')); }
+        if (!permitirPrivado && !urlPermitida(prox.href)) return fim(reject, new Error('redirecionamento não permitido'));
+        clearTimeout(prazo);
+        return resolve(baixarHtml(prox, { permitirPrivado, lookup }, restantes - 1));
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); return fim(reject, new Error('status ' + res.statusCode)); }
+      const tipo = String(res.headers['content-type'] || '').toLowerCase();
+      if (!/^(text\/html|application\/xhtml)/.test(tipo)) { res.resume(); return fim(reject, new Error('não é uma página')); }
+      const pedacos = []; let total = 0;
+      res.on('data', (c) => {
+        total += c.length; pedacos.push(c);
+        if (total >= LIMITE_BYTES) { res.destroy(); fim(resolve, Buffer.concat(pedacos).slice(0, LIMITE_BYTES).toString('utf8')); }
+      });
+      res.on('end', () => fim(resolve, Buffer.concat(pedacos).toString('utf8')));
+      res.on('error', (e) => { if (total >= LIMITE_BYTES) return; fim(reject, e); });
+      res.on('close', () => { if (total >= LIMITE_BYTES) return; fim(resolve, Buffer.concat(pedacos).toString('utf8')); });
+    });
+    req.on('timeout', () => req.destroy(new Error('demorou')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function criarPrevia({ agora = () => Date.now(), permitirPrivado = false, lookup = dns.lookup } = {}) {
+  const cache = new Map(); // url -> { ate, valor }
+  const emAndamento = new Map();
+
+  async function obter(texto) {
+    const u = urlPermitida(texto);
+    if (!u && !(permitirPrivado && /^https?:/i.test(texto))) return null;
+    const url = u || new URL(texto);
+    url.hash = '';
+    const chave = url.href;
+    const c = cache.get(chave);
+    if (c && c.ate > agora()) return c.valor;
+    if (emAndamento.has(chave)) return emAndamento.get(chave);
+    const tarefa = (async () => {
+      let valor = null;
+      try {
+        const html = await baixarHtml(url, { permitirPrivado, lookup }, MAX_REDIRECIONAMENTOS);
+        const m = extrairMeta(html);
+        if (m.titulo || m.descricao) valor = { url: chave, dominio: url.hostname.replace(/^www\./, ''), titulo: m.titulo, descricao: m.descricao, site: m.site };
+      } catch (e) { valor = null; }
+      if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+      cache.set(chave, { ate: agora() + (valor ? CACHE_OK_MS : CACHE_FALHA_MS), valor });
+      return valor;
+    })().finally(() => emAndamento.delete(chave));
+    emAndamento.set(chave, tarefa);
+    return tarefa;
+  }
+  return { obter };
+}
+
+module.exports = { criarPrevia, urlPermitida, ipPrivado, extrairMeta };

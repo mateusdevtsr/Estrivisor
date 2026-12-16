@@ -20,7 +20,7 @@ function montarPerfilDiscord(usuario) {
   if (!/^\d{5,25}$/.test(id)) return null;
 
   const nome = String(usuario.global_name || usuario.username || '')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '') // inclui os que invertem o texto (nome falso)
     .trim()
     .slice(0, 32);
   if (!nome) return null;

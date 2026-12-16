@@ -74,3 +74,10 @@ test('sem conexão com o Discord: erro amigável e a causa vai pro log', async (
   });
   assert.ok(linhas.some((l) => l.includes('ENOTFOUND')));
 });
+
+test('nome do Discord: tira caracteres invisíveis e os que invertem o texto (nome disfarçado)', () => {
+  const { montarPerfilDiscord } = require('../discord');
+  const p = montarPerfilDiscord({ id: '123456789012345678', global_name: 'Mat‮eus​⁦X', avatar: null });
+  assert.strictEqual(p.nome, 'MateusX');
+  assert.strictEqual(montarPerfilDiscord({ id: '123456789012345678', global_name: '‮​', username: '' }), null);
+});

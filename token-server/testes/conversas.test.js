@@ -42,3 +42,27 @@ test('exportarDe e apagarDe mexem só nas mensagens da pessoa', () => {
   assert.strictEqual(c.listar('k1').mensagens[0].texto, 'b1');
   assert.strictEqual(c.exportarDe('a').length, 0);
 });
+
+test('reações: liga e desliga, várias pessoas, só emojis da lista', () => {
+  const { EMOJIS_REACAO } = require('../conversas');
+  const c = nova();
+  const m = c.enviar('k', { usuario: 'a', nome: 'A', texto: 'oi' });
+  assert.deepStrictEqual(c.reagir('k', m.seq, 'b', '👍').reacoes, { '👍': ['b'] });
+  assert.deepStrictEqual(c.reagir('k', m.seq, 'c', '👍').reacoes, { '👍': ['b', 'c'] });
+  assert.deepStrictEqual(c.reagir('k', m.seq, 'b', '👍').reacoes, { '👍': ['c'] });
+  assert.strictEqual(c.reagir('k', m.seq, 'c', '👍').reacoes, undefined, 'sem reações não deixa o campo');
+  assert.throws(() => c.reagir('k', m.seq, 'b', 'abc'), /inválida/);
+  assert.throws(() => c.reagir('k', m.seq, 'b', '<script>'), /inválida/);
+  assert.throws(() => c.reagir('k', 99, 'b', '👍'), /não encontrada/);
+  EMOJIS_REACAO.slice(0, 10).forEach((e) => c.reagir('k', m.seq, 'b', e));
+  assert.throws(() => c.reagir('k', m.seq, 'b', EMOJIS_REACAO[10]), /demais/);
+  c.reagir('k', m.seq, 'b', EMOJIS_REACAO[0]); // tirar uma reação existente continua valendo
+});
+
+test('apagar os dados de uma pessoa também tira as reações dela nas mensagens dos outros', () => {
+  const c = nova();
+  const m = c.enviar('k', { usuario: 'a', nome: 'A', texto: 'oi' });
+  c.reagir('k', m.seq, 'b', '🔥'); c.reagir('k', m.seq, 'a', '🔥');
+  c.apagarDe('b');
+  assert.deepStrictEqual(c.listar('k').mensagens[0].reacoes, { '🔥': ['a'] });
+});

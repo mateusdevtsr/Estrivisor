@@ -369,7 +369,8 @@ function criarPainel(ctx) {
       inicioColeta: m.inicio,
       config: {
         acessoRestrito: ctx.acessoRestrito, exigirAceite: ctx.exigirAceite, versaoTermos: ctx.versaoTermos,
-        versaoMinima: ctx.versaoMinima || null, maxPorSala: ctx.maxPorSala,
+        versaoMinima: (typeof ctx.versaoMinima === 'function' ? ctx.versaoMinima() : ctx.versaoMinima) || null,
+        maxPorSala: typeof ctx.maxPorSala === 'function' ? ctx.maxPorSala() : ctx.maxPorSala,
       },
       agora: {
         online: presenca.online,
@@ -479,6 +480,12 @@ function criarPainel(ctx) {
         if (/^[a-z0-9_-]+\.json$/i.test(nome)) arquivos.push({ nome, kb: tamanhoKB(path.join(ctx.pastaDados, nome)) });
       }
     } catch (e) { /* pasta de dados inacessível */ }
+    if (typeof ctx.imagens === 'function') {
+      try {
+        const im = ctx.imagens();
+        arquivos.push({ nome: `imagens do chat (${im.originais} originais, ${im.compactadas} compactadas; teto ${Math.round(im.teto / 1073741824)} GB)`, kb: Math.round(im.bytes / 1024) });
+      } catch (e) { /* sem informação das imagens */ }
+    }
     arquivos.sort((a, b) => (b.kb || 0) - (a.kb || 0));
     return {
       inicioProcesso: Math.round(t0()),

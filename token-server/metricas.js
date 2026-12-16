@@ -26,7 +26,7 @@ const ESQUECER_VERSAO_DIAS = 90;       // versão do app de quem sumiu há mais 
 const GRAVAR_APOS_MS = 5 * 60 * 1000;
 
 const CONTADORES = Object.freeze([
-  'logins', 'pedidosAcesso', 'msgCanal', 'msgDm', 'msgEditadas', 'msgApagadas',
+  'logins', 'pedidosAcesso', 'msgCanal', 'msgDm', 'msgEditadas', 'msgApagadas', 'reacoes', 'previasLink', 'imagensChat',
   'entradasVoz', 'salasCheias', 'servidoresCriados', 'convitesUsados', 'amizades', 'denuncias',
   'requisicoes', 'erros', 'minutosVoz', 'minutosTela',
 ]);

@@ -127,7 +127,29 @@ function criarSessoes({ arquivo = null, agora = () => Date.now(), log = console 
     };
   }
 
-  return { criar, validar, revogar, revogarDe, todos, estatisticas };
+  // Pra ficha da pessoa no painel: em quantos aparelhos ela está logada e quando usou por último.
+  function resumoDe(usuario) {
+    const t = agora();
+    const minhas = dados.sessoes.filter((s) => s.usuario === usuario && s.expiraEm > t);
+    return { aparelhos: minhas.length, ultimoUso: minhas.reduce((m, s) => Math.max(m, s.ultimoUso || 0), 0) || null, primeiraEm: minhas.reduce((m, s) => Math.min(m, s.criadaEm || t), t) };
+  }
+
+  // A sessão (pelo resumo da chave, nunca a chave) ainda existe e não venceu? Usado pelas notificações.
+  function ativaPorResumo(h) {
+    if (typeof h !== 'string') return false;
+    const t = agora();
+    return dados.sessoes.some((s) => s.hash === h && s.expiraEm > t);
+  }
+
+  // A pessoa trocou a foto no Discord: atualiza em todas as sessões dela.
+  function atualizarAvatar(usuario, avatar) {
+    let mudou = false;
+    for (const s of dados.sessoes) if (s.usuario === usuario && s.perfil && s.perfil.avatar !== avatar) { s.perfil.avatar = avatar; mudou = true; }
+    if (mudou) salvar();
+    return mudou;
+  }
+
+  return { criar, validar, revogar, revogarDe, todos, estatisticas, resumoDe, ativaPorResumo, atualizarAvatar };
 }
 
 module.exports = { criarSessoes, VALIDADE_MS };

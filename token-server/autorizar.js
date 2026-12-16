@@ -26,6 +26,7 @@ if (comando === 'listar') {
 } else if (comando === 'banir' && idBruto) {
   acesso.punir(normalizar(idBruto), { tipo: 'ban', motivo: resto.join(' '), por: 'linha-de-comando' });
   console.log('Banido:', normalizar(idBruto));
+  console.log('(Se era moderador, ele perde os poderes enquanto estiver banido. Para tirar o cargo de vez: app > Administração > Sistema.)');
 } else if (comando === 'desbanir' && idBruto) {
   console.log(acesso.desfazerPunicao(normalizar(idBruto)) ? 'Punição desfeita: ' + normalizar(idBruto) : 'Essa pessoa não estava punida.');
 } else if (comando === 'adicionar' && idBruto) {

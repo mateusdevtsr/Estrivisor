@@ -13,7 +13,11 @@ const path = require('path');
 
 const MAX_MENSAGENS = 1000;   // por conversa
 const MAX_TEXTO = 2000;
-const GRAVAR_APOS_MS = 1500;  // junta várias mensagens seguidas numa gravação só
+const GRAVAR_APOS_MS = 1500;
+// Reações: só estes emojis (uma lista fixa evita texto estranho escondido numa "reação").
+const EMOJIS_REACAO = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👀', '💀', '😡', '✅'];
+const MAX_REACOES_DIFERENTES = 10; // por mensagem
+const MAX_IMAGENS_CONVERSA = 100;  // por conversa: passando disso, as mais antigas ficam só na versão compacta
 
 // Tira caracteres de controle e os invisíveis que invertem/escondem texto (mantém as quebras de linha).
 const PERIGOSOS_MSG = /[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
@@ -26,7 +30,7 @@ class ErroConversa extends Error {
   constructor(status, mensagem) { super(mensagem); this.status = status; }
 }
 
-function criarConversas({ arquivo = null, agora = () => Date.now(), log = console, gravarApos = GRAVAR_APOS_MS } = {}) {
+function criarConversas({ arquivo = null, agora = () => Date.now(), log = console, gravarApos = GRAVAR_APOS_MS, aoRemoverImagem = () => {}, aoCompactarImagem = () => false } = {}) {
   let dados = { versao: 1, conversas: {} };
   let sujo = false;
   let relogio = null;
@@ -63,14 +67,32 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
 
   const conversa = (chave) => dados.conversas[chave] || null;
 
-  function enviar(chave, { usuario, nome, avatar, texto }) {
+  // Apaga do disco a imagem de cada mensagem da lista (se tiver).
+  function soltarImagens(chave, msgs) {
+    for (const m of msgs) if (m.imagem) { try { aoRemoverImagem(chave, m.imagem); } catch (e) { log.error('[conversas] imagem:', e.message); } }
+  }
+
+  // "imagem" = { id, tipo, bytes } já guardada pelo imagensservidor; com imagem, o texto pode ficar vazio (legenda).
+  function enviar(chave, { usuario, nome, avatar, texto, imagem = null }) {
     const t = limparMensagem(texto);
-    if (!t.trim()) throw new ErroConversa(400, 'Escreva alguma coisa.');
+    if (!t.trim() && !imagem) throw new ErroConversa(400, 'Escreva alguma coisa.');
     const c = dados.conversas[chave] || (dados.conversas[chave] = { seq: 0, msgs: [] });
     c.seq++;
     const msg = { seq: c.seq, usuario, nome: String(nome || '').slice(0, 40), avatar: avatar || '', texto: t, ts: agora() };
+    if (imagem) {
+      msg.imagem = { id: imagem.id, tipo: imagem.tipo, bytes: imagem.bytes };
+      if (imagem.w && imagem.h) { msg.imagem.w = imagem.w; msg.imagem.h = imagem.h; } // tamanho em pixels (o app usa pra reservar o espaço)
+    }
     c.msgs.push(msg);
-    if (c.msgs.length > MAX_MENSAGENS) c.msgs.splice(0, c.msgs.length - MAX_MENSAGENS);
+    if (c.msgs.length > MAX_MENSAGENS) soltarImagens(chave, c.msgs.splice(0, c.msgs.length - MAX_MENSAGENS));
+    if (imagem) {
+      const comImagem = c.msgs.filter((m) => m.imagem);
+      // Passou de 100 imagens na conversa: as mais antigas ficam só na versão compacta (nada é apagado).
+      for (const velha of comImagem.slice(0, Math.max(0, comImagem.length - MAX_IMAGENS_CONVERSA))) {
+        if (velha.imagem.compacta) continue;
+        try { if (aoCompactarImagem(chave, velha.imagem)) velha.imagem.compacta = true; } catch (e) { log.error('[conversas] imagem:', e.message); }
+      }
+    }
     marcarSujo();
     return { ...msg };
   }
@@ -102,7 +124,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     if (!msg) throw new ErroConversa(404, 'Mensagem não encontrada.');
     if (msg.usuario !== usuario) throw new ErroConversa(403, 'Você só pode editar as suas mensagens.');
     const t = limparMensagem(texto);
-    if (!t.trim()) throw new ErroConversa(400, 'Escreva alguma coisa.');
+    if (!t.trim() && !msg.imagem) throw new ErroConversa(400, 'Escreva alguma coisa.');
     msg.texto = t;
     msg.editadoEm = agora();
     marcarSujo();
@@ -115,9 +137,31 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     const i = c ? c.msgs.findIndex((m) => m.seq === seq) : -1;
     if (i < 0) throw new ErroConversa(404, 'Mensagem não encontrada.');
     if (c.msgs[i].usuario !== usuario && !podeApagarQualquer) throw new ErroConversa(403, 'Você não pode apagar esta mensagem.');
-    c.msgs.splice(i, 1);
+    soltarImagens(chave, c.msgs.splice(i, 1));
     marcarSujo();
     return { ok: true };
+  }
+
+  // Liga/desliga a reação da pessoa. Devolve a mensagem atualizada.
+  function reagir(chave, seq, usuario, emoji) {
+    if (!EMOJIS_REACAO.includes(emoji)) throw new ErroConversa(400, 'Reação inválida.');
+    const c = conversa(chave);
+    const msg = c && c.msgs.find((m) => m.seq === seq);
+    if (!msg) throw new ErroConversa(404, 'Mensagem não encontrada.');
+    const r = msg.reacoes || (msg.reacoes = {});
+    const lista = r[emoji] || [];
+    const i = lista.indexOf(usuario);
+    if (i >= 0) {
+      lista.splice(i, 1);
+      if (lista.length) r[emoji] = lista; else delete r[emoji];
+    } else {
+      if (!r[emoji] && Object.keys(r).length >= MAX_REACOES_DIFERENTES) throw new ErroConversa(400, 'Essa mensagem já tem reações demais.');
+      lista.push(usuario);
+      r[emoji] = lista;
+    }
+    if (!Object.keys(r).length) delete msg.reacoes;
+    marcarSujo();
+    return { ...msg };
   }
 
   // A mensagem "seq" e até "n" de cada lado (usado pelas denúncias).
@@ -128,15 +172,22 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     return c.msgs.slice(Math.max(0, i - n), i + n + 1).map((m) => ({ ...m }));
   }
 
+  // A mensagem inteira (com a referência da imagem), ou null.
+  function mensagem(chave, seq) {
+    const c = conversa(chave);
+    const m = c && c.msgs.find((x) => x.seq === seq);
+    return m ? { ...m } : null;
+  }
+
   const ultimaSeq = (chave) => (conversa(chave) ? conversa(chave).seq : 0);
 
   function apagarConversa(chave) {
-    if (dados.conversas[chave]) { delete dados.conversas[chave]; marcarSujo(); }
+    if (dados.conversas[chave]) { soltarImagens(chave, dados.conversas[chave].msgs); delete dados.conversas[chave]; marcarSujo(); }
   }
   function apagarPrefixo(prefixo) {
     let mudou = false;
     for (const chave of Object.keys(dados.conversas)) {
-      if (chave.startsWith(prefixo)) { delete dados.conversas[chave]; mudou = true; }
+      if (chave.startsWith(prefixo)) { soltarImagens(chave, dados.conversas[chave].msgs); delete dados.conversas[chave]; mudou = true; }
     }
     if (mudou) marcarSujo();
   }
@@ -145,18 +196,28 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
   function exportarDe(usuario) {
     const saida = [];
     for (const [chave, c] of Object.entries(dados.conversas)) {
-      const minhas = c.msgs.filter((m) => m.usuario === usuario).map((m) => ({ ts: m.ts, texto: m.texto, editadoEm: m.editadoEm || null }));
+      const minhas = c.msgs.filter((m) => m.usuario === usuario).map((m) => ({ ts: m.ts, texto: m.texto, editadoEm: m.editadoEm || null, comImagem: !!m.imagem }));
       if (minhas.length) saida.push({ chave, mensagens: minhas });
     }
     return saida;
   }
+  function tirarReacoesDe(m, usuario) {
+    if (!m.reacoes) return;
+    for (const e of Object.keys(m.reacoes)) {
+      m.reacoes[e] = m.reacoes[e].filter((u) => u !== usuario);
+      if (!m.reacoes[e].length) delete m.reacoes[e];
+    }
+    if (!Object.keys(m.reacoes).length) delete m.reacoes;
+  }
   // Apaga as mensagens da pessoa em todas as conversas (as dos outros ficam). Devolve quantas.
   function apagarDe(usuario) {
     let n = 0;
-    for (const c of Object.values(dados.conversas)) {
+    for (const [chave, c] of Object.entries(dados.conversas)) {
       const antes = c.msgs.length;
+      soltarImagens(chave, c.msgs.filter((m) => m.usuario === usuario));
       c.msgs = c.msgs.filter((m) => m.usuario !== usuario);
       n += antes - c.msgs.length;
+      for (const m of c.msgs) tirarReacoesDe(m, usuario);
     }
     if (n) marcarSujo();
     return n;
@@ -164,6 +225,12 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
 
   // ---- Estatísticas (painel do administrador): só números, o texto das mensagens não sai daqui ----
   // Chama fn(chave, ts) pra cada mensagem guardada.
+  // Chaves das conversas que começam com um prefixo, com a contagem de mensagens (pro painel de espaço).
+  function resumoPorPrefixo(prefixo) {
+    const saida = [];
+    for (const [chave, c] of Object.entries(dados.conversas)) if (chave.startsWith(prefixo)) saida.push({ chave, mensagens: c.msgs.length, imagens: c.msgs.filter((m) => m.imagem).length });
+    return saida;
+  }
   function percorrer(fn) {
     for (const [chave, c] of Object.entries(dados.conversas)) for (const m of c.msgs) fn(chave, m.ts);
   }
@@ -178,7 +245,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     return { enviadas, guardadas, conversasCanal, conversasDm };
   }
 
-  return { enviar, listar, editar, apagar, contexto, ultimaSeq, apagarConversa, apagarPrefixo, exportarDe, apagarDe, gravarAgora, percorrer, totais };
+  return { resumoPorPrefixo, enviar, mensagem, listar, editar, apagar, reagir, contexto, ultimaSeq, apagarConversa, apagarPrefixo, exportarDe, apagarDe, gravarAgora, percorrer, totais };
 }
 
-module.exports = { criarConversas, ErroConversa, MAX_MENSAGENS, MAX_TEXTO };
+module.exports = { criarConversas, ErroConversa, MAX_MENSAGENS, MAX_TEXTO, MAX_IMAGENS_CONVERSA, EMOJIS_REACAO };
