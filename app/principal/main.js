@@ -341,7 +341,7 @@ function createWindow() {
 
 // ============================================================
 // Janela flutuante — um cartão pequeno por cima do jogo com quem está na sala de voz.
-// - Só aparece se a pessoa ligou em Configurações > Visual E está numa sala de voz.
+// - Só aparece se a pessoa ligou em Configurações > Janela flutuante E está numa sala de voz.
 // - Não rouba o foco do jogo (clicar nela não tira você do jogo).
 // - Recebe o estado da janela principal (limpo em flutuante.js) e só pode pedir 3 coisas
 //   de volta: microfone, ensurdecer e sair da sala. Quem executa é a janela principal.

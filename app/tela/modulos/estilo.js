@@ -95,18 +95,29 @@
 
   const rgbTexto = (hex) => hexParaRgb(hex).join(',');
 
+  // Texto em cima da cor de destaque: escuro ou branco, o que tiver mais contraste (WCAG).
+  function luminancia(hex) {
+    const [r, g, b] = hexParaRgb(hex).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contraste(a, b) {
+    const [x, y] = [luminancia(a), luminancia(b)].sort((m, n) => n - m);
+    return (x + 0.05) / (y + 0.05);
+  }
+  const textoSobre = (fundo) => (contraste(fundo, '#1a0505') >= contraste(fundo, '#ffffff') ? '#1a0505' : '#ffffff');
+
   // Variáveis CSS que o estado produz (só valores já validados).
   function variaveis(e) {
     const c = e.cores;
     return {
       '--bg': c.bg, '--painel': c.painel, '--painel2': c.painel2, '--borda': c.borda, '--texto': c.texto,
-      '--texto-fraco': c.textoFraco, '--sinal': c.sinal, '--acento': c.acento, '--botao': c.botao, '--campo': c.campo,
+      '--texto-fraco': c.textoFraco, '--sinal': c.sinal, '--sobre-sinal': textoSobre(c.sinal), '--acento': c.acento, '--botao': c.botao, '--campo': c.campo,
       '--painel-rgb': rgbTexto(c.painel), '--painel2-rgb': rgbTexto(c.painel2),
       '--raio': e.raio + 'px', '--raio-grande': Math.round(e.raio * 1.6) + 'px', '--raio-avatar': AVATARES[e.avatar],
     };
   }
 
-  const api = { TEMAS, FONTES, AVATARES, LIMITES, CHAVES_COR, CHAVES_BASE, misturar, derivar, validar, variaveis, estadoPadrao };
+  const api = { TEMAS, FONTES, AVATARES, LIMITES, CHAVES_COR, CHAVES_BASE, misturar, derivar, validar, variaveis, estadoPadrao, contraste, textoSobre };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.Estilo = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,20 +6,33 @@
 // A CADA VERSÃO NOVA: acrescente um bloco no TOPO da lista NOVIDADES (a versão do package.json tem que bater).
 // ============================================================
 (function (raiz) {
-  // i = ícone, t = título curto, d = o que é, c = como usar / onde fica
+  // i = ícone, t = título curto, d = o que é, c = como usar / onde fica (só quando ajuda; pode faltar)
   // Escrito para quem USA o app: curto, no tom de conversa, com detalhe técnico só quando ajuda a usar
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.16.8', titulo: 'Tela principal e configurações',
+      itens: [
+        { i: '💬', t: 'O app já abre no chat', d: 'Acabou aquela tela vazia pedindo pra escolher um canal. Agora, no PC, ele abre no último chat que você usou.' },
+        { i: '⚙️', t: 'Configurações arrumadas', d: 'Estava tudo meio espalhado, então separamos em Conta, Chamada e Aplicativo. O que você já tinha configurado continua igual.', c: 'Clique na ⚙️ ou aperte Ctrl + ,' },
+        { i: '🖥️', t: 'Qualidade da tela em um clique', d: 'Escolha 480p, 720p ou 1080p direto nos botões. Quem gosta de mexer em FPS e bitrate clica em "Outra".', c: 'Configurações > Transmissão' },
+        { i: '🎛️', t: 'Efeitos de voz têm aba própria', d: 'Os prontos e os que você criou ficam juntos, e dá pra se ouvir antes de usar na call.', c: 'Configurações > Efeitos de voz' },
+        { i: '👥', t: 'Lista de membros mais limpa', d: 'Tiramos o excesso de medalhas (todas continuam no perfil) e quem está transmitindo aparece com AO VIVO do lado do nome.' },
+        { i: '↩️', t: 'Sair da call não some mais com o chat', d: 'Você volta pro chat que estava aberto, com a mensagem que estava escrevendo.' },
+        { i: '🔔', t: 'Aviso de mensagem durante a call', d: 'Se chegava mensagem no chat que você tinha deixado aberto, o app não avisava. Corrigido.' },
+        { i: '🎨', t: 'Cores do tema', d: 'O canal aberto agora segue a cor que você escolheu, e os botões não ficam mais com texto apagado em cor escura.' },
+      ]
+    },
+    {
       versao: '3.16.6', titulo: 'Arrumação da casa',
       itens: [
-        { i: '🧹', t: 'App organizado por dentro', d: 'Demos uma arrumada geral no Estrivisor pra facilitar as próximas novidades, e o instalador ficou um pouco menor. No uso não muda nada: suas configurações, temas e sons continuam como estavam.', c: 'Funciona sozinho.' },
+        { i: '🧹', t: 'App organizado por dentro', d: 'Demos uma arrumada geral no Estrivisor pra facilitar as próximas novidades, e o instalador ficou um pouco menor. No uso não muda nada: suas configurações, temas e sons continuam como estavam.' },
       ]
     },
     {
       versao: '3.16.5', titulo: 'Voz e tela atualizadas',
       itens: [
-        { i: '🔧', t: 'Base da voz e da tela atualizada', d: 'A parte do app que cuida da voz e das transmissões de tela foi atualizada pra versão mais nova, com várias correções de estabilidade. As atualizações automáticas do app também ficaram mais seguras.', c: 'Funciona sozinho.' },
+        { i: '🔧', t: 'Base da voz e da tela atualizada', d: 'A parte do app que cuida da voz e das transmissões de tela foi atualizada pra versão mais nova, com várias correções de estabilidade. As atualizações automáticas do app também ficaram mais seguras.' },
       ]
     },
     {
@@ -28,21 +41,21 @@
         { i: '↕️', t: 'Mude a ordem dos canais arrastando', d: 'O dono do servidor agora pode mudar a ordem dos canais de texto e de voz: é só clicar, segurar e arrastar o canal pra cima ou pra baixo. Uma linha mostra onde ele vai ficar. A nova ordem aparece pra todo mundo do servidor.', c: 'Clique e segure num canal na lista da esquerda e arraste. Esc cancela.' },
         { i: '➕', t: 'Barra da chamada mais limpa', d: 'Soundboard, sala de cinema e enviar arquivo agora ficam juntos no botão ➕ da barra da chamada. Na barra ficam só os que se usa toda hora: câmera, tela, som e membros.', c: 'Clique no ➕ na barra da chamada.' },
         { i: '👥', t: 'Lista de membros que se ajusta à janela', d: 'Novo botão 👥 no canto de cima pra mostrar ou esconder a lista de membros, a qualquer hora (não só na chamada), e a escolha fica salva. Com a janela estreita, a lista se esconde sozinha pra sobrar espaço pro chat e pras transmissões.', c: 'Clique no 👥 no canto de cima, à direita.' },
-        { i: '🖥️', t: 'Transmissões sem congelar ao trocar de monitor', d: 'Ao arrastar o Estrivisor pra outro monitor assistindo transmissões, a imagem às vezes começava a travar ou ficava congelada. Agora elas continuam rodando, e se uma travar, o app destrava sozinho em poucos segundos.', c: 'Funciona sozinho.' },
-        { i: '🖼️', t: 'Foto no perfil das outras pessoas', d: 'Ao abrir o perfil de alguém, a foto não aparecia (só a inicial do nome). Agora aparece a foto da pessoa.', c: 'Funciona sozinho.' },
+        { i: '🖥️', t: 'Transmissões sem congelar ao trocar de monitor', d: 'Ao arrastar o Estrivisor pra outro monitor assistindo transmissões, a imagem às vezes começava a travar ou ficava congelada. Agora elas continuam rodando, e se uma travar, o app destrava sozinho em poucos segundos.' },
+        { i: '🖼️', t: 'Foto no perfil das outras pessoas', d: 'Ao abrir o perfil de alguém, a foto não aparecia (só a inicial do nome). Agora aparece a foto da pessoa.' },
       ]
     },
     {
       versao: '3.16.3', titulo: 'Som duplicado corrigido',
       itens: [
-        { i: '🔊', t: 'Voz de alguém tocando duas vezes', d: 'Às vezes a voz de alguém na chamada passava a tocar duplicada, com som de robô, e só voltava ao normal saindo e entrando no canal. Acontecia principalmente com o volume da pessoa acima de 100%. Não acontece mais.', c: 'Funciona sozinho.' },
+        { i: '🔊', t: 'Voz de alguém tocando duas vezes', d: 'Às vezes a voz de alguém na chamada passava a tocar duplicada, com som de robô, e só voltava ao normal saindo e entrando no canal. Acontecia principalmente com o volume da pessoa acima de 100%. Não acontece mais.' },
       ]
     },
     {
       versao: '3.16.2', titulo: 'Microfone mais firme',
       itens: [
-        { i: '🎙️', t: 'Microfone que desconecta e volta', d: 'Se o microfone desconectar sem querer (esbarrou no cabo, o USB piscou, o fone Bluetooth desligou), o Estrivisor espera ele voltar e religa sozinho, sem você precisar sair da chamada.', c: 'Funciona sozinho. Enquanto ele está desconectado, aparece um aviso.' },
-        { i: '🤖', t: 'Voz duplicada ou "de robô" corrigida', d: 'Depois que o microfone voltava, às vezes a voz chegava duplicada ou com som de robô pra quem estava ouvindo. Não acontece mais.', c: 'Funciona sozinho.' },
+        { i: '🎙️', t: 'Microfone que desconecta e volta', d: 'Se o microfone desconectar sem querer (esbarrou no cabo, o USB piscou, o fone Bluetooth desligou), o Estrivisor espera ele voltar e religa sozinho, sem você precisar sair da chamada.', c: 'Enquanto ele está desconectado, aparece um aviso.' },
+        { i: '🤖', t: 'Voz duplicada ou "de robô" corrigida', d: 'Depois que o microfone voltava, às vezes a voz chegava duplicada ou com som de robô pra quem estava ouvindo. Não acontece mais.' },
         { i: '🔗', t: 'Arrastar link não envia mais arquivo', d: 'Arrastar um link pra janela do Estrivisor não oferece mais um "arquivo" pra quem está na chamada. Solto em cima do chat, o link vai pro campo de mensagem. Arquivos de verdade só são enviados depois que você confirma, e o aviso "Solte o arquivo" não fica mais preso na tela.', c: 'Arraste o arquivo e clique em Enviar no cartão que aparece.' },
       ]
     },
@@ -53,7 +66,7 @@
         { i: '📢', t: 'Volume das pessoas até 200%', d: 'Alguém fala muito baixo? Agora dá pra aumentar a voz de cada pessoa até 200% (o dobro do original), não só até 100%. Vale também pro som da transmissão e pra música. Um limitador segura os picos pra não estourar o som. Só muda pra você: os outros continuam ouvindo normal.', c: 'Clique no nome da pessoa embaixo do canal de voz e arraste o volume. Clique duplo volta pra 100%.' },
         { i: '🎚️', t: 'Volume da música de cada pessoa', d: 'Quem está ouvindo pode aumentar, diminuir ou deixar de ouvir a música de alguém, sem mexer na voz da pessoa. Quem está transmitindo som aparece com um 🎵 ao lado do nome.', c: 'Clique no nome da pessoa embaixo do canal de voz.' },
         { i: '🔊', t: 'Som da transmissão de tela sem eco', d: 'Ao transmitir a tela, escolha "Som só do programa da janela" pra mandar só o som do jogo ou do vídeo, sem notificações nem o resto do PC. Ou "Som do PC (sem o Estrivisor)": tudo, menos as vozes da chamada, que antes podiam voltar como eco.', c: 'Barra de transmissão, ao lado de "Iniciar transmissão".' },
-        { i: '🔒', t: 'Prévia de canal fechado só pra quem está nele', d: 'Se alguém transmite num canal de voz que precisa de aprovação pra entrar, a prévia da transmissão (no perfil e no AO VIVO) só aparece pra quem está nesse canal e pro dono do servidor. Antes, qualquer pessoa do servidor via.', c: 'Funciona sozinho.' },
+        { i: '🔒', t: 'Prévia de canal fechado só pra quem está nele', d: 'Se alguém transmite num canal de voz que precisa de aprovação pra entrar, a prévia da transmissão (no perfil e no AO VIVO) só aparece pra quem está nesse canal e pro dono do servidor. Antes, qualquer pessoa do servidor via.' },
         { i: '📱', t: 'Tela cheia no celular', d: 'No app do celular, a tela cheia de uma transmissão não funcionava. Agora ela ocupa a tela toda, deita o celular sozinha, esconde as barras do Android e não deixa a tela apagar. Os botões da transmissão ficam sempre visíveis (no celular não dá pra "passar o mouse").', c: 'Toque no ⛶ no canto da transmissão. Pra sair: botão Voltar ou ⛶ de novo.' },
       ]
     },
@@ -62,19 +75,19 @@
       itens: [
         { i: '🔴', t: '"Ao vivo" e prévia das transmissões', d: 'Quem está transmitindo a tela ganha o selo AO VIVO embaixo do canal de voz (na esquerda) e na lista de membros. Abra o perfil de quem está transmitindo (ou clique no nome e escolha "🔴 Ver a transmissão") e a transmissão aparece grande, logo embaixo do nome: ao vivo se você está na mesma chamada, ou uma prévia que se atualiza sozinha se não está.', c: 'Passe o mouse no AO VIVO pra uma prévia rápida, ou clique no nome > 🔴 Ver a transmissão.' },
         { i: '🔀', t: 'Mover pessoas entre canais de voz', d: 'O dono do servidor, os administradores e os moderadores podem mandar alguém pra outro canal de voz: clique no nome da pessoa e escolha "Mover para outro canal de voz". Ela troca de canal sozinha em poucos segundos (mesmo que o canal peça aprovação).', c: 'Clique no nome da pessoa > 🔀 Mover para outro canal de voz.' },
-        { i: '🔢', t: 'Contador de mensagens não lidas corrigido', d: 'O número de não lidas, como (1) ou (4), às vezes não sumia mesmo depois de abrir o canal (acontecia quando a última mensagem tinha sido apagada). Agora zera ao abrir.', c: 'Funciona sozinho.' },
+        { i: '🔢', t: 'Contador de mensagens não lidas corrigido', d: 'O número de não lidas, como (1) ou (4), às vezes não sumia mesmo depois de abrir o canal (acontecia quando a última mensagem tinha sido apagada). Agora zera ao abrir.' },
         { i: '🧹', t: 'Lista da direita mais limpa', d: 'A lista "EM <canal>" que aparecia embaixo dos membros offline saiu: quem está na chamada já aparece embaixo do canal de voz, na esquerda. Lá, clique no nome pra ajustar o volume da pessoa (botão direito: mais opções), e um 🔇 mostra quem está com o microfone desligado.', c: 'Esquerda, embaixo do canal de voz.' },
         { i: '💬', t: 'Aviso de mensagem direta', d: 'Quando um amigo te manda mensagem, aparece um aviso no canto da tela com a foto, o nome e o começo da mensagem. Com o Estrivisor minimizado, na bandeja ou atrás de um jogo, o aviso aparece no canto do Windows. Clique no aviso pra abrir a conversa.', c: 'Pra desligar ou esconder o texto: Configurações > Avisos e sons.' },
-        { i: '🎙️', t: 'Microfone volta sozinho', d: 'Se o microfone parar no meio da chamada (fone desconectou, o Windows trocou o aparelho ou o filtro de ruído travou), o app percebe e liga ele de novo sozinho, com um aviso. Antes você continuava "ligado" mas ninguém te ouvia até sair e entrar de novo.', c: 'Funciona sozinho.' },
+        { i: '🎙️', t: 'Microfone volta sozinho', d: 'Se o microfone parar no meio da chamada (fone desconectou, o Windows trocou o aparelho ou o filtro de ruído travou), o app percebe e liga ele de novo sozinho, com um aviso. Antes você continuava "ligado" mas ninguém te ouvia até sair e entrar de novo.' },
         { i: '📋', t: 'Diagnóstico do microfone', d: 'Se mesmo assim o microfone parar, logo depois clique em "Copiar diagnóstico do microfone" e mande o texto pra quem for te ajudar. Ele mostra o que aconteceu com o microfone (com horário) e as opções que você usa.', c: 'Configurações > Voz e áudio > "Microfone parou de funcionar?".' },
-        { i: '🔇', t: 'Aviso certo quando o microfone é pausado', d: 'Quando o Windows pausava o microfone (outro programa pegou o microfone, por exemplo), o app dizia que o dono do servidor tinha te mutado. Agora esse aviso só aparece quando o dono muta mesmo.', c: 'Funciona sozinho.' },
+        { i: '🔇', t: 'Aviso certo quando o microfone é pausado', d: 'Quando o Windows pausava o microfone (outro programa pegou o microfone, por exemplo), o app dizia que o dono do servidor tinha te mutado. Agora esse aviso só aparece quando o dono muta mesmo.' },
       ]
     },
     {
       versao: '3.15.7', titulo: 'Entrar na voz mais rápido, tela de ligação e fotos de perfil',
       itens: [
-        { i: '⚡', t: 'Entrar na sala de voz bem mais rápido', d: 'Ao clicar numa sala de voz, o app montava antes a lista de janelas que dá pra transmitir, tirando uma "foto" de cada janela aberta. Com jogos e muitas janelas abertas, isso segurava a entrada por até meio minuto. Agora você entra na hora, e a lista é montada em segundo plano, sem as fotos (que nem eram usadas).', c: 'Funciona sozinho.' },
-        { i: '🖼️', t: 'Fotos de perfil atualizadas', d: 'Se você trocou sua foto depois de entrar no Estrivisor, a foto antiga parava de aparecer (ficava só um círculo colorido). Agora o Estrivisor pega a sua foto nova sozinho. Quem estiver offline na lista de membros também aparece com a foto, e uma foto que não abre mostra a inicial do nome.', c: 'Funciona sozinho.' },
+        { i: '⚡', t: 'Entrar na sala de voz bem mais rápido', d: 'Ao clicar numa sala de voz, o app montava antes a lista de janelas que dá pra transmitir, tirando uma "foto" de cada janela aberta. Com jogos e muitas janelas abertas, isso segurava a entrada por até meio minuto. Agora você entra na hora, e a lista é montada em segundo plano, sem as fotos (que nem eram usadas).' },
+        { i: '🖼️', t: 'Fotos de perfil atualizadas', d: 'Se você trocou sua foto depois de entrar no Estrivisor, a foto antiga parava de aparecer (ficava só um círculo colorido). Agora o Estrivisor pega a sua foto nova sozinho. Quem estiver offline na lista de membros também aparece com a foto, e uma foto que não abre mostra a inicial do nome.' },
         { i: '📞', t: 'Ligar pelo nome da pessoa', d: 'Clique com o botão direito no nome de um amigo (na lista de membros, na chamada ou nos amigos) e escolha "📞 Ligar". Se vocês já estiverem numa ligação, a mesma opção vira "📵 Desligar".', c: 'Só dá pra ligar pra quem é seu amigo no Estrivisor.' },
         { i: '🖼️', t: 'Ligação com tela própria', d: 'Durante a ligação aparece uma tela só dela: a foto de vocês dois (com a bolinha verde em quem está falando e o aviso de microfone desligado), o tempo de ligação e os botões de microfone, ouvir, câmera, transmitir a tela, abrir a conversa e desligar.', c: 'Se alguém transmitir a tela, ela aparece grande embaixo e as fotos ficam pequenas em cima.' },
       ]
@@ -82,9 +95,9 @@
     {
       versao: '3.15.6', titulo: 'Ajustes nas ligações e nos sustos',
       itens: [
-        { i: '📞', t: 'Ligação não fica "pendurada"', d: 'Se a outra pessoa atender mas não conseguir entrar (o app dela fechou ou a internet caiu), a ligação encerra sozinha depois de alguns segundos, em vez de você ficar esperando numa sala vazia. E se vocês deixarem de ser amigos, a ligação entre vocês acaba na hora.', c: 'Funciona sozinho, nada pra configurar.' },
+        { i: '📞', t: 'Ligação não fica "pendurada"', d: 'Se a outra pessoa atender mas não conseguir entrar (o app dela fechou ou a internet caiu), a ligação encerra sozinha depois de alguns segundos, em vez de você ficar esperando numa sala vazia. E se vocês deixarem de ser amigos, a ligação entre vocês acaba na hora.' },
         { i: '😱', t: 'Esc fecha o susto até no meio do jogo', d: 'A imagem do susto aparece sem tirar o jogo da frente. Agora o Esc fecha ela na hora mesmo assim (antes só o clique fechava). Se a internet falhar bem na hora de chegar, o app tenta de novo sozinho.', c: 'Clique, Esc ou espere alguns segundos.' },
-        { i: '📺', t: 'Sair da chamada fecha a tela cheia', d: 'Se você estava assistindo as transmissões em tela cheia e saiu da chamada, a tela cheia fecha junto (antes ficava uma tela preta até apertar Esc).', c: 'Funciona sozinho.' },
+        { i: '📺', t: 'Sair da chamada fecha a tela cheia', d: 'Se você estava assistindo as transmissões em tela cheia e saiu da chamada, a tela cheia fecha junto (antes ficava uma tela preta até apertar Esc).' },
       ]
     },
     {
@@ -104,7 +117,7 @@
         { i: '👁', t: 'Escolher quais transmissões ver', d: 'Com várias pessoas transmitindo, o botão "Escolher telas" mostra todas, cada uma com uma chavinha. Deixe ligadas só as que você quer assistir. A tela que você esconde para de ser baixada (economiza internet) e o som dela fica mudo.', c: 'Na chamada, em cima das transmissões: "👁 Escolher telas". "Ver todas" mostra tudo de novo.' },
         { i: '🙈', t: 'Não ver a minha própria tela', d: 'Quando você está transmitindo, dá pra esconder a sua transmissão da sua tela e ficar só com as dos outros. Quem está na chamada continua vendo você normalmente.', c: 'Botão "🙈 Não ver a minha tela". O app lembra da sua escolha.' },
         { i: '🛡️', t: 'Arquivos recebidos pela chamada', d: 'Arquivos que alguém te manda pela chamada agora são salvos como "baixados da internet". Se for um programa, o Windows avisa antes de abrir.', c: 'Só aceite programas de quem você confia.' },
-        { i: '🔒', t: 'Chamada mais resistente', d: 'O app ignora mensagens grandes demais vindas da chamada, então ninguém consegue travar o seu Estrivisor mandando lixo pela sala.', c: 'Funciona sozinho, nada pra configurar.' },
+        { i: '🔒', t: 'Chamada mais resistente', d: 'O app ignora mensagens grandes demais vindas da chamada, então ninguém consegue travar o seu Estrivisor mandando lixo pela sala.' },
         { i: '📱', t: 'Notificações e login no celular', d: 'Se você sair da conta, for desconectado pela administração ou perder o acesso, o celular para de mostrar as mensagens na hora. O login do celular também não vai mais para o backup do Google: ao trocar de aparelho, é só entrar de novo com o Discord.', c: 'Depois desta atualização, abra o app do celular uma vez pra continuar recebendo notificações.' }
       ]
     },

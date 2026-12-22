@@ -22,7 +22,7 @@ function mensagemDaVersao(n, { maisNova = false } = {}) {
   const linhas = [];
   let usados = 0, sobra = 0;
   for (const it of n.itens) {
-    const bloco = `**${it.i} ${it.t}**\n${it.d}\n📍 ${it.c}`;
+    const bloco = `**${it.i} ${it.t}**\n${it.d}${it.c ? `\n📍 ${it.c}` : ''}`;
     if (usados + bloco.length + 2 > 3780) { sobra++; continue; }
     linhas.push(bloco); usados += bloco.length + 2;
   }
@@ -33,7 +33,7 @@ function mensagemDaVersao(n, { maisNova = false } = {}) {
     username: 'Estrivisor',
     allowed_mentions: { parse: [] }, // nunca marca @everyone / ninguém, mesmo se o texto tiver "@"
     embeds: [{
-      title: cortar(`🆕 Estrivisor ${n.versao} — ${n.titulo}`, 256),
+      title: cortar(`🆕 Estrivisor ${n.versao}: ${n.titulo}`, 256),
       description: linhas.join('\n\n'),
       color: COR,
       footer: { text: 'O que há de novo' }

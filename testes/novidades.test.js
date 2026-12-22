@@ -20,7 +20,11 @@ test('cada versão tem itens completos e a lista vai da mais nova para a mais an
   for (const n of N.NOVIDADES) {
     assert.match(n.versao, /^\d+\.\d+\.\d+$/);
     assert.ok(n.titulo && n.itens.length > 0, n.versao);
-    for (const it of n.itens) for (const k of ['i', 't', 'd', 'c']) assert.ok(typeof it[k] === 'string' && it[k].length > 0, n.versao + ' ' + k);
+    for (const it of n.itens) {
+      for (const k of ['i', 't', 'd']) assert.ok(typeof it[k] === 'string' && it[k].length > 0, n.versao + ' ' + k);
+      if ('c' in it) assert.ok(typeof it.c === 'string' && it.c.length > 0, n.versao + ' c'); // "onde fica" é opcional
+      assert.doesNotMatch(Object.values(it).join(' '), /funciona sozinho/i);
+    }
   }
   for (let i = 1; i < N.NOVIDADES.length; i++) assert.ok(N.compararVersoes(N.NOVIDADES[i - 1].versao, N.NOVIDADES[i].versao) > 0);
 });

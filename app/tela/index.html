@@ -14,8 +14,9 @@
             --texto: #e8eaed;
             --texto-fraco: #8a919a;
             --sinal: #ff4d4d;
+            --sobre-sinal: #1a0505; /* texto em cima da cor de destaque: escuro ou branco, o que ler melhor (estilo.js) */
             --acento: #ffb020;
-            /* Ajustados em Configurações > Aparência > Cores e estilo (estilo.js) */
+            /* Ajustados em Configurações > Aparência (estilo.js) */
             --botao: #262b31;
             --campo: #0e1013;
             --painel-rgb: 20,23,27;
@@ -90,7 +91,10 @@
             font-size: 14px; color: var(--texto-fraco); cursor: pointer; margin-bottom: 1px;
         }
         .item-canal:hover { background: rgba(255,255,255,0.04); color: var(--texto); }
-        .item-canal.ativo { background: rgba(255,77,77,0.12); color: var(--texto); }
+        .item-canal.ativo { background: rgba(255,77,77,0.12); background: color-mix(in srgb, var(--sinal) 16%, transparent); color: var(--texto); }
+        .ico-linha { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+        .icone-servidor.icone-amigos { background: var(--botao); color: var(--texto); }
+        .btn-membros-topo .ico-linha { margin: auto; }
         .item-canal .icone-canal { opacity: 0.7; flex-shrink: 0; }
         .item-canal .cadeado { margin-left: auto; opacity: 0.5; font-size: 11px; }
         /* Arrastar canais (só o dono): linha colorida onde o canal vai ficar */
@@ -201,16 +205,46 @@
         /* ---------- Configurações do usuário (tela cheia) ---------- */
         .tela-config { position: fixed; inset: 0; z-index: 3000; display: none; background: var(--bg); }
         .cfg-nav { width: 240px; flex-shrink: 0; background: var(--painel); border-right: 1px solid var(--borda); padding: 28px 12px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
-        .cfg-nav-titulo { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--texto-fraco); padding: 0 10px 10px; }
-        .cfg-item { background: none; text-align: left; padding: 9px 10px; font-weight: 500; color: var(--texto-fraco); }
+        .cfg-nav-grupo { font-size: 12px; font-weight: 600; color: var(--texto-fraco); padding: 12px 10px 3px; }
+        .cfg-nav-grupo:has(+ .cfg-item[style*="none"]) { display: none; }
+        .cfg-ico { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        .cfg-item { display: flex; align-items: center; gap: 9px; background: none; text-align: left; padding: 9px 10px; font-weight: 500; color: var(--texto-fraco); }
         .cfg-item:hover:not(:disabled) { background: rgba(255,255,255,0.05); color: var(--texto); }
-        .cfg-item.ativo { background: rgba(255,77,77,0.14); color: var(--texto); }
+        .cfg-item.ativo { background: rgba(255,77,77,0.14); background: color-mix(in srgb, var(--sinal) 18%, transparent); color: var(--texto); }
         .cfg-busca { width: 100%; margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: #0f1114; border: 1px solid var(--borda); color: var(--texto); font-size: 13px; }
-        .cfg-novo { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: #5865f2; color: #fff; vertical-align: middle; }
-        details.cfg-avancado { border: 1px solid var(--borda); border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
-        details.cfg-avancado > summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--texto); padding: 4px 0; }
-        details.cfg-avancado[open] > summary { margin-bottom: 4px; }
-        .cfg-explica { font-size: 12.5px; color: var(--texto-fraco); margin: 2px 0 10px 26px; line-height: 1.45; }
+        .cfg-novo { display: inline-block; margin-left: auto; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; background: #5865f2; color: #fff; vertical-align: middle; }
+        /* Caixas que abrem e fecham (Avançado, Foto de fundo, Cada som...) */
+        details.cfg-avancado { border: 1px solid var(--borda); border-radius: 12px; background: var(--painel); }
+        details.cfg-avancado > summary { list-style: none; cursor: pointer; padding: 14px 40px 14px 18px; position: relative; border-radius: 12px; }
+        details.cfg-avancado > summary::-webkit-details-marker { display: none; }
+        details.cfg-avancado > summary::after { content: ""; position: absolute; right: 20px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 2px solid var(--texto-fraco); border-bottom: 2px solid var(--texto-fraco); transform: rotate(45deg); transition: transform .15s; }
+        details.cfg-avancado[open] > summary::after { transform: rotate(-135deg); margin-top: -2px; }
+        details.cfg-avancado > summary:hover { background: rgba(255,255,255,0.03); }
+        details.cfg-avancado > summary:focus-visible { outline: 2px solid var(--acento, #ffb020); outline-offset: -2px; }
+        details.cfg-avancado > summary > b { display: block; font-size: 14px; font-weight: 700; color: var(--texto); }
+        details.cfg-avancado > summary > span { display: block; font-size: 12px; color: var(--texto-fraco); margin-top: 2px; }
+        details.cfg-avancado[open] { padding-bottom: 14px; }
+        details.cfg-avancado > :not(summary) { margin-left: 18px; margin-right: 18px; }
+        .cfg-grupo > details.cfg-avancado { background: rgba(255,255,255,0.02); }
+        /* Linha: texto de um lado, controle do outro */
+        .cfg-linha { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; }
+        .cfg-linha-texto { min-width: 0; }
+        .cfg-linha-texto b { display: block; font-size: 13.5px; font-weight: 600; }
+        .cfg-linha-texto span { display: block; font-size: 12px; color: var(--texto-fraco); line-height: 1.4; margin-top: 2px; }
+        .cfg-linha > select { width: 250px; max-width: 52%; flex-shrink: 0; }
+        .cfg-linha > button { flex-shrink: 0; }
+        .cfg-regua { display: flex; align-items: center; gap: 10px; width: 250px; max-width: 52%; flex-shrink: 0; }
+        .cfg-regua input { flex: 1; min-width: 0; }
+        .tela-config input[type=range] { accent-color: var(--sinal); }
+        .cfg-regua span { min-width: 42px; text-align: right; font-size: 12.5px; color: var(--texto-fraco); }
+        .cfg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .cfg-chips button { padding: 8px 12px; font-size: 12.5px; border: 1px solid var(--borda); background: rgba(255,255,255,0.02); color: var(--texto); }
+        .cfg-chips button.ativo { background: var(--sinal); border-color: var(--sinal); color: var(--sobre-sinal); }
+        .seg-qualidade { grid-template-columns: repeat(5, 1fr) !important; }
+        .seg-qualidade button b, .seg-qualidade button span { display: block; }
+        .seg-qualidade button b { font-size: 13px; }
+        .seg-qualidade button span { font-size: 11px; margin-top: 1px; opacity: .8; }
+        .cfg-intro { margin: -8px 0 12px; }
         .busca-resultados { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
         .busca-resultados button { text-align: left; background: var(--painel); border: 1px solid var(--borda); border-radius: 8px; padding: 10px 12px; color: var(--texto); font-size: 13.5px; }
         .busca-resultados button:hover { border-color: #5865f2; }
@@ -219,17 +253,22 @@
         @keyframes cfgAchado { 0%, 40% { box-shadow: 0 0 0 3px rgba(88,101,242,.85); background: rgba(88,101,242,.14); } 100% { box-shadow: 0 0 0 0 rgba(88,101,242,0); } }
         .cfg-nav-sep { height: 1px; background: var(--borda); margin: 10px 8px; }
         .cfg-conteudo { flex: 1; overflow-y: auto; padding: 36px 48px 60px; position: relative; }
-        .cfg-painel { display: none; max-width: 600px; flex-direction: column; gap: 4px; }
+        .cfg-painel { display: none; max-width: 680px; flex-direction: column; gap: 12px; }
         .cfg-painel.ativo { display: flex; }
         .cfg-painel h2 { font-size: 20px; margin: 0 0 14px; }
         .cfg-x { position: absolute; top: 18px; right: 22px; width: 38px; height: 38px; border-radius: 50%; padding: 0; font-size: 16px; background: none; border: 1px solid var(--borda); color: var(--texto-fraco); }
         .cfg-grupo { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--borda); }
         .cfg-grupo:last-of-type { border-bottom: none; }
+        .cfg-painel > .cfg-grupo { border: 1px solid var(--borda); border-radius: 12px; background: var(--painel); padding: 14px 18px; }
         .cfg-grupo-titulo { font-size: 11px; font-weight: 700; color: var(--texto-fraco); letter-spacing: 0.05em; text-transform: uppercase; }
+        .cfg-painel > .cfg-grupo > .cfg-grupo-titulo { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--texto); }
+        .cfg-painel > .cfg-grupo > .cfg-grupo-titulo + .cfg-dica { margin-top: -5px; }
         .cfg-rotulo { font-size: 12px; color: var(--texto-fraco); margin-top: 4px; }
         .cfg-dica { font-size: 12px; line-height: 1.5; color: var(--texto-fraco); }
         .cfg-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 6px 0; }
         .cfg-check input { width: auto; margin-top: 3px; }
+        .cfg-painel .cfg-check { flex-direction: row-reverse; justify-content: space-between; gap: 16px; padding: 7px 0; }
+        .cfg-painel .cfg-check input { width: 17px; height: 17px; flex-shrink: 0; }
         .cfg-check b { display: block; font-size: 13.5px; font-weight: 600; }
         .cfg-check span span { display: block; font-size: 12px; color: var(--texto-fraco); line-height: 1.4; margin-top: 2px; }
         .cfg-medidor { position: relative; height: 10px; background: #0e1013; border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; }
@@ -242,7 +281,7 @@
         .cfg-conta-nome { font-size: 17px; font-weight: 700; }
         .cfg-linha-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
         .cfg-btn-perigo { background: rgba(255,77,77,0.14); color: #ff8a8a; }
-        @media (max-width: 760px) { .cfg-nav { width: 170px; } .cfg-conteudo { padding: 28px 18px 50px; } .efeito-barra { bottom: -50px; } }
+        @media (max-width: 760px) { .cfg-linha { flex-wrap: wrap; row-gap: 8px; } .cfg-linha > select, .cfg-regua { width: 100%; max-width: 100%; } .seg-qualidade { grid-template-columns: repeat(3, 1fr) !important; } .cfg-nav { width: 180px; } .cfg-conteudo { padding: 28px 18px 50px; } .efeito-barra { bottom: -50px; } }
 
         /* ---------- Painel de voz no estilo do Discord ---------- */
         .grupo-icone { display: flex; align-items: center; flex-shrink: 0; }
@@ -279,9 +318,9 @@
         .amigos-titulo { font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
         .amigos-abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
         .amigos-abas button { background: #262b31; color: var(--texto-fraco); padding: 7px 2px; font-size: 12px; position: relative; }
-        .amigos-abas button.ativo { background: var(--sinal); color: #1a0505; }
-        .amigos-abas .pt { margin-left: 4px; background: var(--sinal); color: #1a0505; border-radius: 8px; padding: 0 5px; font-size: 10.5px; }
-        .amigos-abas button.ativo .pt { background: #1a0505; color: var(--sinal); }
+        .amigos-abas button.ativo { background: var(--sinal); color: var(--sobre-sinal); }
+        .amigos-abas .pt { margin-left: 4px; background: var(--sinal); color: var(--sobre-sinal); border-radius: 8px; padding: 0 5px; font-size: 10.5px; }
+        .amigos-abas button.ativo .pt { background: var(--sobre-sinal); color: var(--sinal); }
         .amigos-lista { flex: 1; overflow-y: auto; padding: 4px 8px 12px; display: flex; flex-direction: column; gap: 2px; }
         .amigo-linha { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; position: relative; }
         .amigo-linha:hover, .amigo-linha.ativo { background: rgba(255,255,255,0.06); }
@@ -372,7 +411,7 @@
         .cartao-login label { font-size: 12.5px; color: var(--texto-fraco); }
         .cartao-login input { padding: 11px 12px; font-size: 14px; }
         .dica-login { font-size: 12px; line-height: 1.45; color: var(--texto-fraco); margin-top: -6px; }
-        .cartao-login button { padding: 11px; font-size: 14px; background: var(--sinal); color: #1a0505; }
+        .cartao-login button { padding: 11px; font-size: 14px; background: var(--sinal); color: var(--sobre-sinal); }
         .cartao-login button:hover { background: #ff6b6b; }
         .status-voz-persistente {
             display: flex; flex-direction: column; gap: 6px; padding: 8px 9px;
@@ -418,7 +457,7 @@
         .controles-rodape.visivel { display: flex; }
         .controles-rodape button { flex: 1; padding: 8px; font-size: 15px; }
         .controles-rodape button.ativo { background: #3bd671; color: #06230f; }
-        #btn-sair-voz { background: var(--sinal); color: #1a0505; }
+        #btn-sair-voz { background: var(--sinal); color: var(--sobre-sinal); }
         #btn-sair-voz:hover { background: #ff6b6b; }
 
         /* Coluna 2: conteúdo principal */
@@ -500,7 +539,7 @@
         .opcao-discord input { width: auto; }
         .opcao-som { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--texto-fraco); white-space: nowrap; cursor: pointer; }
         .opcao-som input { width: auto; }
-        #btn-transmitir-voz { background: var(--sinal); color: #1a0505; }
+        #btn-transmitir-voz { background: var(--sinal); color: var(--sobre-sinal); }
         #btn-transmitir-voz:hover { background: #ff6b6b; }
         #btn-parar-voz { background: transparent; border: 1px solid var(--sinal); color: var(--sinal); display: none; }
         #btn-parar-voz:hover { background: rgba(255,77,77,0.1); }
@@ -608,7 +647,7 @@
         .conteudo-aba { flex: 1; overflow-y: auto; padding: 14px 10px; }
 
 
-        /* ---------- Layouts (Configurações > Visual > Layouts). O padrão é o "Clássico". ---------- */
+        /* ---------- Layouts (Configurações > Aparência > Layout). O padrão é o "Clássico". ---------- */
         /* Espelhado: todas as barras ficam à direita */
         body.layout-espelhado .coluna-principal { order: 0; }
         body.layout-espelhado .coluna-membros { order: 1; }
@@ -719,8 +758,9 @@
         body.raio-custom button, body.raio-custom input, body.raio-custom select, body.raio-custom textarea,
         body.raio-custom .item-canal, body.raio-custom .item-membro, body.raio-custom .cartao-layout,
         body.raio-custom .menu-contexto, body.raio-custom .item-menu { border-radius: var(--raio); }
-        body.raio-custom .tile-video, body.raio-custom .grupo-config, body.raio-custom .status-voz-persistente,
+        body.raio-custom .tile-video, body.raio-custom .status-voz-persistente,
         body.raio-custom .campo-mensagem-wrap textarea { border-radius: var(--raio-grande); }
+        body.raio-custom .cfg-painel > .cfg-grupo, body.raio-custom details.cfg-avancado { border-radius: var(--raio-grande); }
         body.avatar-custom .avatar-participante, body.avatar-custom .avatar-mensagem, body.avatar-custom .mini-avatar,
         body.avatar-custom .icone-servidor, body.avatar-custom .btn-servidor:hover .icone-servidor,
         body.avatar-custom .btn-servidor.ativo .icone-servidor, body.avatar-custom .festa-pessoa .avatar-participante { border-radius: var(--raio-avatar); }
@@ -757,7 +797,7 @@
         .linha-som .botoes-som button { padding: 5px 9px; font-size: 12px; }
 
         /* Menu de escolha de layout */
-        .lista-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 4px 14px 14px; }
+        .lista-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
         .cartao-layout { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 8px; border-radius: 8px; border: 1px solid var(--borda); background: rgba(255,255,255,0.02); color: var(--texto); cursor: pointer; font: inherit; }
         .cartao-layout:hover { background: rgba(255,255,255,0.06); }
         .cartao-layout.ativo { border-color: var(--sinal); box-shadow: inset 0 0 0 1px var(--sinal); }
@@ -765,14 +805,6 @@
         .cartao-layout .nome-layout { font-size: 12.5px; font-weight: 700; }
         .cartao-layout .desc-layout { font-size: 11px; line-height: 1.35; color: var(--texto-fraco); }
         .cartao-layout.largo { grid-column: 1 / -1; }
-        .grupo-config { border: 1px solid var(--borda); border-radius: 10px; margin-bottom: 10px; background: rgba(255,255,255,0.02); }
-        .grupo-config > summary { list-style: none; cursor: pointer; padding: 11px 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--texto); display: flex; align-items: center; justify-content: space-between; user-select: none; }
-        .grupo-config > summary::-webkit-details-marker { display: none; }
-        .grupo-config > summary::after { content: "▸"; color: var(--texto-fraco); transition: transform 0.15s; }
-        .grupo-config[open] > summary::after { transform: rotate(90deg); }
-        .grupo-config > summary:hover { background: rgba(255,255,255,0.04); border-radius: 10px; }
-        .grupo-config > summary:focus-visible { outline: 2px solid var(--acento, #ffb020); outline-offset: -2px; }
-        .grupo-config > .secao-config { padding: 4px 14px 14px; margin: 0; border-bottom: none; }
         .secao-config { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--borda); }
         .secao-config:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
         .titulo-config { font-size: 11px; font-weight: 700; color: var(--texto-fraco); letter-spacing: 0.05em; text-transform: uppercase; }
@@ -780,7 +812,7 @@
         .dica-config { font-size: 11.5px; line-height: 1.45; color: var(--texto-fraco); }
         .segmentado { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
         .segmentado button { padding: 8px 2px; font-size: 11.5px; }
-        .segmentado button.ativo { background: var(--sinal); color: #1a0505; }
+        .segmentado button.ativo { background: var(--sinal); color: var(--sobre-sinal); }
         .linha-slider { align-items: center; gap: 10px; }
         .linha-slider input[type=range] { flex: 1; padding: 0; accent-color: var(--sinal); }
         .linha-slider span { font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; width: 42px; text-align: right; }
@@ -802,10 +834,12 @@
         .secao-titulo-membros { font-size: 11px; color: var(--texto-fraco); font-weight: 600; padding: 4px 6px 8px; }
         .item-membro { display: flex; align-items: center; gap: 9px; padding: 6px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
         .item-membro:hover { background: rgba(255,255,255,0.04); }
-        .item-membro.offline { opacity: 0.45; cursor: default; }
+        .item-membro.offline { opacity: 0.6; cursor: default; }
         .item-membro.offline:hover { background: transparent; }
         .item-membro .info-membro { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
         .item-membro .info-membro span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .item-membro .linha-nome { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .item-membro .linha-nome .selo-ao-vivo { margin-left: 0; }
         .item-membro .legenda-canal-voz { font-size: 10.5px; color: var(--texto-fraco); }
         .avatar-participante { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; color: #fff; flex-shrink: 0; }
         .item-membro.transmitindo .avatar-participante { box-shadow: 0 0 0 2px var(--sinal); }
@@ -878,7 +912,7 @@
         .cartao-largo { width: 440px; max-width: calc(100vw - 32px); max-height: calc(100vh - 40px); overflow-y: auto; }
         .abas-inicio { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
         .cartao-login .abas-inicio button { background: #262b31; color: var(--texto-fraco); padding: 9px; font-size: 13px; }
-        .cartao-login .abas-inicio button.ativo { background: var(--sinal); color: #1a0505; }
+        .cartao-login .abas-inicio button.ativo { background: var(--sinal); color: var(--sobre-sinal); }
         .linha-icone { display: flex; align-items: center; gap: 12px; }
         .linha-icone .botoes-icone { display: flex; flex-direction: column; gap: 6px; }
         .cartao-login .linha-icone button { padding: 7px 12px; font-size: 12.5px; }
@@ -1063,12 +1097,12 @@
         .separador-dia { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--texto-fraco); margin: 16px 0 6px; }
         .separador-dia::before, .separador-dia::after { content: ''; flex: 1; height: 1px; background: var(--borda); }
         .item-canal.nao-lido { color: var(--texto); font-weight: 700; }
-        .badge-nl { margin-left: auto; min-width: 18px; padding: 1px 6px; border-radius: 9px; background: var(--sinal); color: #1a0505; font-size: 11px; font-weight: 800; text-align: center; }
-        .btn-servidor .badge-servidor { position: absolute; right: -2px; bottom: -2px; min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--sinal); color: #1a0505; font-size: 11px; font-weight: 800; border: 2px solid var(--painel); pointer-events: none; }
+        .badge-nl { margin-left: auto; min-width: 18px; padding: 1px 6px; border-radius: 9px; background: var(--sinal); color: var(--sobre-sinal); font-size: 11px; font-weight: 800; text-align: center; }
+        .btn-servidor .badge-servidor { position: absolute; right: -2px; bottom: -2px; min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--sinal); color: var(--sobre-sinal); font-size: 11px; font-weight: 800; border: 2px solid var(--painel); pointer-events: none; }
 
     
         /* ---- Painel de acesso (administrador) ---- */
-        .cfg-badge-acesso { background: var(--perigo, #e5484d); color: #fff; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 1px 7px; margin-left: 6px; }
+        .cfg-badge-acesso { background: var(--perigo, #e5484d); color: #fff; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 1px 7px; margin-left: auto; }
         .acesso-lista { display: flex; flex-direction: column; gap: 8px; }
         .acesso-vazio { color: var(--texto-fraco); font-size: 13px; padding: 4px 0; }
         .acesso-linha { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.04); border-radius: 8px; padding: 8px 10px; }
@@ -1144,7 +1178,7 @@
         }
         /* letras pequenas demais ficaram um pouco maiores */
         .status-usuario-rodape, .item-membro .legenda-canal-voz, .item-membro .legenda-status, .mensagem-chat .editada, .sons-titulo, .diagnostico-info { font-size: 11.5px; }
-        .titulo-config, .cfg-grupo-titulo, .pop-titulo, .titulo-ajustes, .perfil-sec, .cfg-nav-titulo, .secao-titulo-membros { font-size: 11.5px; }
+        .titulo-config, .cfg-grupo-titulo, .pop-titulo, .titulo-ajustes, .perfil-sec, .secao-titulo-membros { font-size: 11.5px; }
         .mensagem-chat .hora-mensagem, .previa-link .previa-site, .perfil-num span, .conquista .ds, .separador-dia, .cartao-layout .desc-layout { font-size: 11.5px; }
         .dica-config, .dica-personalizado, .pop-dica, .sub-canal, .amigo-sub, .nome-conta, .rotulo-volume, .item-lista-ajustes .sub { font-size: 12px; }
         .rotulo-slider { font-size: 11.5px; width: 92px; }
@@ -1178,7 +1212,7 @@
         <nav class="barra-servidores" id="barra-servidores" aria-label="Servidores"></nav>
         <!-- Coluna 1: canais -->
         <div class="coluna-canais">
-            <div class="cabecalho-servidor"><span class="ponto"></span><span id="nome-servidor-cabecalho">Meu Servidor</span><button id="btn-renomear-servidor" class="btn-icone-cabecalho" title="Ajustes do servidor">⚙️</button></div>
+            <div class="cabecalho-servidor"><span class="ponto"></span><span id="nome-servidor-cabecalho">Meu Servidor</span><button id="btn-renomear-servidor" class="btn-icone-cabecalho" title="Ajustes do servidor" aria-label="Ajustes do servidor"><svg class="ico-linha" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>
             <div class="lista-canais">
                 <div class="secao-canais">
                     <div class="titulo-secao-canais"><span>CANAIS DE TEXTO</span><button id="btn-add-texto" title="Criar canal de texto">+</button></div>
@@ -1259,7 +1293,7 @@
             <div class="cabecalho-canal" id="cabecalho-canal">
                 <span>Selecione um canal na lateral</span>
             </div>
-            <button id="btn-membros-topo" class="btn-membros-topo" type="button" title="Mostrar/esconder a lista de membros" aria-label="Mostrar ou esconder a lista de membros">👥</button>
+            <button id="btn-membros-topo" class="btn-membros-topo" type="button" title="Mostrar/esconder a lista de membros" aria-label="Mostrar ou esconder a lista de membros"><svg class="ico-linha" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.500a6 6 0 0 1 12 0M16 5a3.200 3.200 0 0 1 0 6.200M18 14.200a6 6 0 0 1 3 5.300"/></svg></button>
 
             <div class="area-vazia" id="area-vazia">
                 <div class="icone">💬</div>
@@ -1338,215 +1372,6 @@
                 <div id="lista-membros"></div>
             </div>
 
-            <div class="conteudo-aba" id="aba-video" style="display:none;">
-                <div class="secao-config">
-                    <div class="titulo-config">Tamanho na sua tela</div>
-                    <div class="rotulo-config">Como você vê a transmissão dos outros</div>
-                    <div class="segmentado" id="seg-tamanho">
-                        <button data-tam="pequeno">Pequena</button>
-                        <button data-tam="medio">Média</button>
-                        <button data-tam="grande" class="ativo">Grande</button>
-                        <button data-tam="personalizado">Outra</button>
-                    </div>
-                    <div class="linha-slider" id="linha-slider-tamanho" style="display:none;">
-                        <input type="range" id="slider-tamanho-video" aria-label="Tamanho do vídeo na tela" min="25" max="100" step="5" value="100">
-                        <span id="valor-tamanho-video">100%</span>
-                    </div>
-                    <div class="dica-config">"Grande" ocupa toda a área. Pra tela cheia de verdade, passe o mouse sobre a transmissão e use o botão ⤢.</div>
-                </div>
-
-                <div class="secao-config">
-                    <div class="titulo-config">Qualidade do que você envia</div>
-                    <select id="select-qualidade" aria-label="Qualidade da transmissão">
-                        <option value="automatico">Automático — 1080p30</option>
-                        <option value="alta">Alta — 1080p60</option>
-                        <option value="balanceado" selected>Balanceado — 720p30</option>
-                        <option value="economia">Economia — 480p15</option>
-                        <option value="personalizado">Personalizado...</option>
-                    </select>
-                    <div class="dica-config" id="info-nivel-qualidade">Sua qualidade: 720p30 (padrão).</div>
-                    <button id="btn-ativar-chave" class="btn-secundario" type="button" title="Tem uma chave do administrador? Ative aqui para liberar qualidades maiores.">🔑 Ativar chave de qualidade</button>
-                    <label class="opcao-discord" title="Envia várias versões da transmissão (em qualidades diferentes), e quem assiste com conexão ruim recebe uma mais leve. Gasta mais processamento de quem transmite, e o H264 passa a usar o processador em vez da placa de vídeo. Não dá pra trocar durante a transmissão.">
-                        <input type="checkbox" id="custom-simulcast"> <span>Simulcast (várias versões da transmissão)</span>
-                    </label>
-                    <div class="cfg-explica">Manda a sua tela em 2 ou 3 qualidades ao mesmo tempo, e cada pessoa recebe a que a internet dela aguenta. Usa mais o seu PC. Deixe desligado se ninguém reclama de travar.</div>
-                <div id="painel-personalizado-voz">
-                            <div class="grade-campos">
-                                <div class="campo campo-resolucao"><label>Resolução (largura × altura)</label>
-                                    <div class="linha-campos">
-                                        <input type="number" id="custom-largura" value="1920" min="160" max="3840" step="2">
-                                        <span>×</span>
-                                        <input type="number" id="custom-altura" value="1080" min="90" max="2160" step="2">
-                                        <select id="custom-preset" aria-label="Resoluções prontas" title="Resoluções prontas">
-                                            <option value="">Prontas...</option>
-                                            <option value="854x480">480p</option>
-                                            <option value="1280x720">720p</option>
-                                            <option value="1920x1080">1080p</option>
-                                            <option value="2560x1440">1440p</option>
-                                            <option value="3840x2160">4K</option>
-                                        </select>
-                                    </div>
-                                </div>
-                                <div class="campo"><label>FPS máx.</label><input type="number" id="custom-fps" value="60" min="1" max="60"></div>
-                                <div class="campo"><label>Bitrate (Mbps)</label><input type="number" id="custom-bitrate" value="6" min="0.1" max="50" step="0.1"></div>
-                            </div>
-                            <div class="dica-personalizado" id="dica-personalizado-texto">Limites: resolução de 160×90 até 3840×2160 · FPS de 1 a 60 · bitrate de 0,1 a 50 Mbps. Valores fora disso são ajustados sozinhos.</div>
-                        </div>
-                    <div class="rotulo-config">Codec de vídeo</div>
-                    <select id="select-codec" aria-label="Codec de vídeo" title="H264 usa a placa de vídeo (alivia o processador); VP8 usa o processador. Não dá pra trocar durante a transmissão.">
-                        <option value="h264">H264 (placa de vídeo)</option>
-                        <option value="vp8">VP8 (processador)</option>
-                    </select>
-                    <div class="cfg-explica" style="margin-left:0">O "idioma" da compressão do vídeo. H264 usa a placa de vídeo (mais leve). Só troque se a transmissão sair com defeito.</div>
-                </div>
-
-                <div class="secao-config">
-                    <div class="titulo-config">Discord</div>
-                    <label class="opcao-discord" title="Mostra no seu perfil do Discord que você está usando o Estrivisor (online, em canal de voz ou transmitindo). Desmarque para não aparecer nada.">
-                        <input type="checkbox" id="check-presenca-discord" checked> <span>Mostrar o Estrivisor no meu perfil do Discord</span>
-                    </label>
-                    <label class="opcao-discord" id="rotulo-mostrar-janela" title="Mostra no seu perfil do Discord o nome da janela que você está transmitindo. Desmarque se o título puder revelar algo que você não quer mostrar (por exemplo, a aba do navegador).">
-                        <input type="checkbox" id="check-mostrar-janela" checked> <span>Mostrar a janela no Discord</span>
-                    </label>
-                </div>
-
-                <div class="secao-config">
-                    <div class="titulo-config">Mensagens</div>
-                    <label class="opcao-discord" title="Quando alguém manda um link, o servidor do Estrivisor abre a página e mostra o título e a descrição. O seu computador não acessa o site. Desmarque para ver só o link.">
-                        <input type="checkbox" id="check-previa-links" checked> <span>Mostrar prévia dos links no chat</span>
-                    </label>
-                    <div class="dica-config">A prévia é buscada pelo servidor do Estrivisor, não pelo seu PC: o site do link não vê o seu IP.</div>
-                </div>
-
-                <div class="secao-config">
-                    <div class="titulo-config">Perfil e estatísticas</div>
-                    <label class="opcao-discord" title="O servidor mede quanto tempo você fica em chamada, quantas mensagens manda etc. para montar o seu perfil, as conquistas e o resumo. Marcando esta opção, só você vê tudo isso.">
-                        <input type="checkbox" id="check-perfil-privado"> <span>Deixar meu perfil privado (só eu vejo)</span>
-                    </label>
-                    <label class="opcao-discord" title="Quando você transmite uma janela, guarda o título dela como 'jogo' no seu perfil (para mostrar seus jogos mais transmitidos). Cuidado: se transmitir uma aba do navegador, o título da aba também será guardado. Desligado por padrão.">
-                        <input type="checkbox" id="check-registrar-jogos"> <span>Registrar o jogo que eu transmito no meu perfil</span>
-                    </label>
-                </div>
-            </div>
-
-            <div class="conteudo-aba" id="aba-visual" style="display:none;">
-                <!-- Cada grupo abre e fecha com um clique no título. -->
-                <details class="grupo-config" id="grupo-layouts">
-                    <summary>Layouts</summary>
-                    <div class="dica-config" style="padding:0 14px 8px;">Escolha como o app fica organizado. Vale só para você e fica salvo neste computador.</div>
-                    <div class="lista-layouts" id="lista-layouts"></div>
-                </details>
-
-                <details class="grupo-config" id="grupo-sons">
-                    <summary>Sons do app</summary>
-                    <div class="secao-config">
-                        <div class="dica-config">Avisos sonoros de mensagens, de gente entrando e saindo da sala, do microfone e mais. Cada som pode ser desligado ou trocado por um arquivo seu (MP3, WAV ou OGG de até 1 MB e 6 segundos). Fica só neste computador.</div>
-                        <label class="opcao-discord"><input type="checkbox" id="check-sons-ativo" checked> <span>Tocar os sons do app</span></label>
-                        <div class="rotulo-config">Volume dos sons</div>
-                        <div class="linha-slider" style="display:flex;">
-                            <input type="range" id="slider-sons" aria-label="Volume dos sons do app" min="0" max="100" step="5" value="60">
-                            <span id="valor-sons">60%</span>
-                        </div>
-                        <div id="lista-sons"></div>
-                    </div>
-                </details>
-
-                <details class="grupo-config" id="grupo-imagens">
-                    <summary>Imagens e animações</summary>
-                    <div class="secao-config">
-                        <div class="dica-config">Ponha uma imagem atrás de cada parte do app. Aceita PNG, JPG, WebP, AVIF, <b>GIF e WebP animados</b> e vídeos curtos em loop (MP4 ou WebM, sem som). Até 30 MB cada. Fica só neste computador. Animações gastam um pouco de processador: se o PC pesar, use imagem parada ou remova.</div>
-                        <div id="lista-areas-imagem"></div>
-                    </div>
-                </details>
-
-                <details class="grupo-config" id="grupo-estilo">
-                    <summary>Cores e estilo</summary>
-                    <div class="secao-config">
-                        <div class="dica-config">Muda só a aparência no seu computador. Se algo ficar ruim de ler, é só restaurar o padrão no fim.</div>
-                        <div class="rotulo-config">Tema</div>
-                        <div class="lista-temas" id="lista-temas"></div>
-                        <div class="rotulo-config">Cores (mexer em uma vira o tema "Personalizado")</div>
-                        <div class="linha-cores">
-                            <label>Destaque <input type="color" id="cor-sinal"></label>
-                            <label>Fundo <input type="color" id="cor-bg"></label>
-                            <label>Painéis <input type="color" id="cor-painel"></label>
-                            <label>Texto <input type="color" id="cor-texto"></label>
-                        </div>
-                        <div class="rotulo-config">Fonte</div>
-                        <select id="select-fonte" aria-label="Fonte das letras"></select>
-                        <div class="rotulo-config">Tamanho da interface</div>
-                        <div class="linha-slider" style="display:flex;">
-                            <input type="range" id="slider-zoom" aria-label="Tamanho da interface" min="80" max="150" step="5" value="100">
-                            <span id="valor-zoom">100%</span>
-                        </div>
-                        <div class="rotulo-config">Arredondamento dos cantos</div>
-                        <div class="linha-slider" style="display:flex;">
-                            <input type="range" id="slider-raio" aria-label="Arredondamento dos cantos" min="0" max="20" step="1" value="6">
-                            <span id="valor-raio">6 px</span>
-                        </div>
-                        <div class="rotulo-config">Formato das fotos de perfil e ícones</div>
-                        <select id="select-avatar" aria-label="Formato da foto">
-                            <option value="circulo">Círculo</option>
-                            <option value="arredondado">Arredondado</option>
-                            <option value="quadrado">Quadrado</option>
-                        </select>
-                        <button type="button" id="btn-restaurar-estilo">Restaurar o padrão</button>
-                    </div>
-                </details>
-
-                <details class="grupo-config" id="grupo-flutuante">
-                    <summary>Janela flutuante</summary>
-                    <div class="secao-config">
-                        <div class="dica-config">Um cartão pequeno por cima do jogo com quem está na sala de voz (quem fala fica destacado) e os botões de microfone, áudio e sair. Só aparece enquanto você está numa sala, e já abre sozinho ao entrar. Arraste pelo topo para mudar de lugar. Em jogo de tela cheia "exclusiva" o Windows pode escondê-la; em janela sem bordas ela aparece normalmente.</div>
-                        <label class="opcao-discord" title="Mostra a sala de voz por cima de outros programas e jogos.">
-                            <input type="checkbox" id="check-janela-flutuante"> <span>Mostrar a sala de voz por cima do jogo</span>
-                        </label>
-                        <label class="opcao-discord" title="Com a janela flutuante ligada, Ctrl+Shift+F esconde e mostra ela de qualquer programa.">
-                            <input type="checkbox" id="check-flutuante-atalho" checked> <span>Atalho Ctrl+Shift+F para esconder/mostrar</span>
-                        </label>
-                        <div class="dica-config" id="aviso-flutuante-atalho" style="display:none;">Não consegui reservar o Ctrl+Shift+F (outro programa já usa). A janela funciona normalmente, só sem o atalho.</div>
-                        <label class="opcao-discord" title="Mostra na janela flutuante a última mensagem nova do chat que você está vendo. Fica desligado por padrão: se você transmite a tela inteira, quem assiste pode ver essa mensagem.">
-                            <input type="checkbox" id="check-flutuante-chat"> <span>Mostrar a última mensagem do chat</span>
-                        </label>
-                        <label class="opcao-discord" title="Mostra um aviso rápido quando alguém entra ou sai da sala de voz.">
-                            <input type="checkbox" id="check-flutuante-avisos" checked> <span>Avisar quando alguém entrar ou sair</span>
-                        </label>
-                        <label class="opcao-discord" title="O mouse atravessa a janela e vai direto para o jogo (ela só mostra). Use Ctrl+Shift+G para voltar ao normal e poder clicar nos botões dela.">
-                            <input type="checkbox" id="check-flutuante-clique"> <span>Deixar o clique passar direto (Ctrl+Shift+G alterna)</span>
-                        </label>
-                        <div class="rotulo-config">Transparência da janela (quanto aparece)</div>
-                        <div class="linha-slider" style="display:flex;">
-                            <input type="range" id="slider-flutuante-opacidade" aria-label="Transparência da janela flutuante" min="30" max="100" step="5" value="100">
-                            <span id="valor-flutuante-opacidade">100%</span>
-                        </div>
-                    </div>
-                </details>
-
-                <details class="grupo-config" id="grupo-fundo">
-                    <summary>Foto de fundo</summary>
-                <div class="secao-config">
-                    <div class="dica-config">Aparece só no seu computador. A foto é reduzida (até 1920 px) e guardada dentro do app, então fica leve.</div>
-                    <div class="linha-botoes-fundo">
-                        <button id="btn-escolher-fundo">Escolher foto</button>
-                        <button id="btn-remover-fundo" disabled>Remover</button>
-                    </div>
-                    <input type="file" id="input-arquivo-fundo" accept="image/*" style="display:none;">
-                    <div class="dica-config" id="info-fundo">Nenhuma foto escolhida.</div>
-
-                    <div class="rotulo-config">Escurecer a foto</div>
-                    <div class="linha-slider" style="display:flex;">
-                        <input type="range" id="slider-fundo-escuro" aria-label="Escurecer a foto de fundo" min="0" max="90" step="5" value="60">
-                        <span id="valor-fundo-escuro">60%</span>
-                    </div>
-                    <div class="rotulo-config">Desfoque</div>
-                    <div class="linha-slider" style="display:flex;">
-                        <input type="range" id="slider-fundo-desfoque" aria-label="Desfocar a foto de fundo" min="0" max="20" step="1" value="0">
-                        <span id="valor-fundo-desfoque">0 px</span>
-                    </div>
-                    <div class="dica-config">Se o texto ficar difícil de ler, aumente o escurecimento.</div>
-                </div>
-                </details>
-            </div>
         </div>
     </div>
 
@@ -1607,24 +1432,28 @@
     </div>
 
     <!-- Configurações do usuário -->
-    <div id="modal-config" class="tela-config" role="dialog" aria-modal="true">
-        <nav class="cfg-nav">
-            <div class="cfg-nav-titulo">CONFIGURAÇÕES DO USUÁRIO</div>
+    <div id="modal-config" class="tela-config" role="dialog" aria-modal="true" aria-label="Configurações">
+        <nav class="cfg-nav" aria-label="Configurações">
             <input type="search" id="cfg-busca" class="cfg-busca" placeholder="🔎 Procurar configuração..." aria-label="Procurar configuração" autocomplete="off">
-            <button class="cfg-item ativo" data-cfg="conta">👤 Minha conta</button>
-            <button class="cfg-item" data-cfg="privacidade">🔒 Privacidade <span class="cfg-novo" data-novo="privacidade">novo</span></button>
-            <button class="cfg-item" data-cfg="voz">🎙️ Voz e áudio</button>
-            <button class="cfg-item" data-cfg="video">🖥️ Vídeo e transmissão</button>
-            <button class="cfg-item" data-cfg="aparencia">🎨 Aparência</button>
-            <button class="cfg-item" data-cfg="flutuante">🪟 Janela flutuante <span class="cfg-novo" data-novo="flutuante">novo</span></button>
-            <button class="cfg-item" data-cfg="som">🔔 Avisos e sons <span class="cfg-novo" data-novo="som">novo</span></button>
-            <button class="cfg-item" data-cfg="discord">🎮 Discord</button>
-            <button class="cfg-item" data-cfg="acesso" id="cfg-item-acesso" style="display:none;">🛡️ Administração <span id="cfg-badge-acesso" class="cfg-badge-acesso" style="display:none;"></span></button>
+            <div class="cfg-nav-grupo">Conta</div>
+            <button class="cfg-item ativo" data-cfg="conta"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg><span>Minha conta</span></button>
+            <button class="cfg-item" data-cfg="privacidade"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Privacidade</span></button>
+            <div class="cfg-nav-grupo">Chamada</div>
+            <button class="cfg-item" data-cfg="voz"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Voz e microfone</span></button>
+            <button class="cfg-item" data-cfg="efeitos"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 15 9M13 5l1.5-2M19 11l2-1.5M18 5l2-2M15 9l2 2"/></svg><span>Efeitos de voz</span> <span class="cfg-novo" data-novo="efeitos">novo</span></button>
+            <button class="cfg-item" data-cfg="video"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 13V8M9.5 10 12 7.5l2.5 2.5"/></svg><span>Transmissão</span></button>
+            <button class="cfg-item" data-cfg="flutuante"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="11" width="6" height="6" rx="1"/></svg><span>Janela flutuante</span></button>
+            <div class="cfg-nav-grupo">Aplicativo</div>
+            <button class="cfg-item" data-cfg="aparencia"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2.200-.6-1.5.3-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01"/></svg><span>Aparência</span></button>
+            <button class="cfg-item" data-cfg="som"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></svg><span>Avisos e sons</span></button>
+            <button class="cfg-item" data-cfg="geral"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Geral</span> <span class="cfg-novo" data-novo="geral">novo</span></button>
+            <div class="cfg-nav-grupo">Equipe</div>
+            <button class="cfg-item" data-cfg="acesso" id="cfg-item-acesso" style="display:none;"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><span>Administração</span> <span id="cfg-badge-acesso" class="cfg-badge-acesso" style="display:none;"></span></button>
             <div class="cfg-nav-sep"></div>
-            <button class="cfg-item" data-cfg="sobre">ℹ️ Sobre</button>
+            <button class="cfg-item" data-cfg="sobre"><svg class="cfg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Sobre</span></button>
         </nav>
         <div class="cfg-conteudo">
-            <button id="cfg-fechar" class="cfg-x" title="Fechar (Esc)">✕</button>
+            <button id="cfg-fechar" class="cfg-x" title="Fechar (Esc)" aria-label="Fechar">✕</button>
 
             <section class="cfg-painel ativo" id="cfg-painel-conta">
                 <h2>Minha conta</h2>
@@ -1638,22 +1467,24 @@
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Seu código de amigo</div>
                     <div class="cfg-linha-botoes"><code id="cfg-codigo-amigo" style="font-size:16px;font-weight:700;letter-spacing:.05em;align-self:center;">—</code><button id="cfg-copiar-codigo">Copiar</button><button id="cfg-trocar-codigo">Trocar código</button></div>
-                    <div class="cfg-dica">Passe esse código pra um amigo adicionar você (botão 👥 no canto da barra de servidores → Adicionar). Se o código vazar, troque: o antigo deixa de valer e quem já é seu amigo continua amigo.</div>
+                    <div class="cfg-dica">Passe esse código pra um amigo adicionar você (botão de conversa no canto da barra de servidores → Adicionar). Se o código vazar, troque: o antigo deixa de valer e quem já é seu amigo continua amigo.</div>
                 </div>
-                <div class="cfg-grupo">
-                    <div class="cfg-linha-botoes">
-                        <button id="cfg-sair-conta" class="cfg-btn-perigo">Sair da conta</button>
-                    </div>
+                <div class="cfg-grupo" id="cfg-grupo-sair">
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Sair da conta</b><span>Você pode entrar de novo quando quiser.</span></span><button id="cfg-sair-conta" class="cfg-btn-perigo">Sair</button></div>
                 </div>
             </section>
 
             <section class="cfg-painel" id="cfg-painel-privacidade">
                 <h2>Privacidade</h2>
-                <div class="cfg-dica" style="margin-bottom:6px;">O que os outros veem de você e o que o Estrivisor guarda.</div>
+                <div class="cfg-dica cfg-intro">O que os outros veem de você e o que o Estrivisor guarda.</div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Seu perfil</div>
+                    <label class="cfg-check" title="O servidor mede quanto tempo você fica em chamada, quantas mensagens manda etc. para montar o seu perfil, as conquistas e o resumo. Marcando esta opção, só você vê tudo isso."><input type="checkbox" id="check-perfil-privado"><span><b>Deixar meu perfil privado</b><span>Só você vê o seu tempo em chamada, conquistas e resumo.</span></span></label>
+                    <label class="cfg-check" title="Quando você transmite uma janela, guarda o título dela como 'jogo' no seu perfil (para mostrar seus jogos mais transmitidos). Desligado por padrão."><input type="checkbox" id="check-registrar-jogos"><span><b>Registrar o jogo que eu transmito</b><span>Guarda o título da janela no seu perfil. Se você transmitir o navegador, o título da aba também é guardado.</span></span></label>
+                </div>
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Mensagens de susto</div>
-                    <label class="opcao-discord"><input type="checkbox" id="check-receber-sustos" checked> <span>Receber mensagens de susto da equipe do Estrivisor</span></label>
-                    <div class="cfg-dica" id="dica-sustos">A equipe pode mandar uma imagem (com som) que aparece em tela cheia por alguns segundos. Desmarque se não quiser receber.</div>
+                    <label class="cfg-check"><input type="checkbox" id="check-receber-sustos" checked><span><b>Receber sustos da equipe do Estrivisor</b><span id="dica-sustos">A equipe pode mandar uma imagem (com som) que aparece em tela cheia por alguns segundos. Desmarque se não quiser receber.</span></span></label>
                 </div>
                 <div class="cfg-grupo" id="cfg-grupo-dados">
                     <div class="cfg-grupo-titulo">Seus dados</div>
@@ -1666,76 +1497,72 @@
             </section>
 
             <section class="cfg-painel" id="cfg-painel-voz">
-                <h2>Voz e áudio</h2>
+                <h2>Voz e microfone</h2>
                 <div class="cfg-grupo">
-                    <div class="cfg-grupo-titulo">Dispositivos</div>
-                    <div class="cfg-rotulo">Microfone</div>
-                    <select id="cfg-select-entrada" aria-label="Microfone"></select>
-                    <div class="cfg-rotulo">Saída de áudio (fone ou caixa de som)</div>
-                    <select id="cfg-select-saida" aria-label="Saída de áudio"></select>
-                </div>
-                <div class="cfg-grupo">
-                    <div class="cfg-grupo-titulo">Testar microfone</div>
-                    <div class="cfg-linha-botoes"><button id="cfg-testar-mic">🎧 Testar microfone</button></div>
+                    <div class="cfg-grupo-titulo">Aparelhos</div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Microfone</b></span><select id="cfg-select-entrada" aria-label="Microfone"></select></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Fone ou caixa de som</b></span><select id="cfg-select-saida" aria-label="Saída de áudio"></select></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Testar microfone</b><span>Toca a sua voz de volta. Use fone para não dar microfonia.</span></span><button id="cfg-testar-mic">🎧 Testar microfone</button></div>
                     <div class="cfg-medidor"><div id="cfg-medidor-barra"></div><span id="cfg-limiar-marca" title="Ponto em que a porta de ruído abre"></span></div>
-                    <div class="cfg-dica">O teste toca a sua voz de volta. Use fone de ouvido para não gerar microfonia. A barra mostra o nível do que o microfone está captando.</div>
-                </div>
-                <div class="cfg-grupo">
-                    <div class="cfg-grupo-titulo">Microfone parou de funcionar?</div>
-                    <div class="cfg-linha-botoes"><button id="cfg-copiar-diag-mic">📋 Copiar diagnóstico do microfone</button></div>
-                    <div class="cfg-dica">Logo depois que o microfone parar (sem fechar o app), clique aqui e cole o texto numa mensagem. Ele mostra o que aconteceu com o microfone e com quais opções, pra descobrir a causa.</div>
                 </div>
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Ao entrar numa chamada</div>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-mic-ao-entrar"><span><b>Entrar com o microfone ligado</b><span>Assim que a chamada conecta, o microfone já liga (como no Discord). Desligado: você entra mudo e liga quando quiser.</span></span></label>
+                    <label class="cfg-check"><input type="checkbox" id="cfg-mic-ao-entrar"><span><b>Entrar com o microfone ligado</b><span>Desligado: você entra mudo e liga quando quiser.</span></span></label>
                 </div>
                 <div class="cfg-grupo">
-                    <div class="cfg-grupo-titulo">Efeito de voz (brincadeira)</div>
-                    <select id="cfg-efeito-voz" aria-label="Efeito de voz">
-                        <option value="nenhum">Sem efeito</option>
-                        <option value="robo">🤖 Robô</option>
-                        <option value="grave">🎙️ Voz grossa</option>
-                        <option value="agudo">🐿️ Voz fina</option>
-                        <option value="radio">📻 Rádio antigo</option>
-                        <option value="megafone">📢 Megafone</option>
-                        <option value="caverna">🕳️ Caverna</option>
-                        <option value="alien">👽 Alienígena</option>
-                        <option value="demonio">😈 Demônio</option>
-                        <option value="agua">🌊 Debaixo d'água</option>
-                        <option value="bebado">🥴 Bêbado</option>
-                    </select>
-                    <div class="cfg-dica">Todo mundo na chamada ouve o efeito. Use "Testar microfone" (com fone) para experimentar. Lembre de voltar para "Sem efeito" depois.</div>
-                    <div id="vozes-criadas"></div>
-                    <div class="cfg-linha-botoes"><button id="cfg-criar-voz" type="button">🎛️ Criar efeito</button></div>
-                    <div class="cfg-dica">Monte o seu próprio efeito: tom, graves e agudos, robô, distorção, vibrato, eco, ambiente e volume, ouvindo o resultado na hora.</div>
+                    <div class="cfg-grupo-titulo">Barulho de fundo</div>
+                    <label class="cfg-check"><input type="checkbox" id="cfg-ruido-avancado"><span><b>Supressão de ruído por IA</b><span>Tira teclado, mouse, ventilador, chiado e vozes de fundo. Recomendado ligado.</span></span></label>
+                    <label class="cfg-check"><input type="checkbox" id="cfg-porta"><span><b>Porta de ruído</b><span>Corta o microfone quando você não está falando. Use o teste acima e ajuste até a marca branca ficar acima do barulho e abaixo da sua voz.</span></span></label>
+                    <div class="cfg-linha-limiar" id="cfg-linha-limiar" style="display:none"><span title="Quanto maior, mais alto você precisa falar para o microfone abrir">Limite</span><input type="range" id="cfg-limiar-porta" aria-label="Limite da porta de ruído" min="1" max="100" step="1"><b id="cfg-limiar-valor">12</b></div>
                 </div>
                 <details class="cfg-avancado" id="cfg-voz-avancado">
-                    <summary>⚙️ Avançado: filtros de ruído, eco e qualidade (mexa só se tiver problema)</summary>
-                <div class="cfg-grupo">
-                    <div class="cfg-grupo-titulo">Processamento da voz</div>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-eco"><span><b>Cancelamento de eco</b><span>Evita que a voz dos outros volte pelo seu microfone. Recomendado ligado.</span></span></label>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-ruido-avancado"><span><b>Supressão de ruído avançada (IA)</b><span>Tira cliques de teclado e mouse, ventilador, chiado e vozes de fundo bem melhor que o filtro comum. Quem fala precisa estar com a versão atual do app. Recomendado ligado.</span></span></label>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-ruido"><span><b>Supressão de ruído comum</b><span>Filtro simples do sistema. Fica desligado sozinho quando a avançada está ligada.</span></span></label>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-porta"><span><b>Porta de ruído</b><span>Corta o microfone quando você não está falando. Use "Testar microfone" e arraste o controle abaixo até a marca branca ficar acima do nível do barulho e abaixo da sua voz.</span></span></label>
-                    <div class="cfg-linha-limiar" id="cfg-linha-limiar" style="display:none"><span title="Quanto maior, mais alto você precisa falar para o microfone abrir">Limite</span><input type="range" id="cfg-limiar-porta" aria-label="Limite da porta de ruído" min="1" max="100" step="1"><b id="cfg-limiar-valor">12</b></div>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-ganho"><span><b>Controle de volume automático</b><span>Nivela o volume da sua voz. Desligue se usa um microfone bom e já regulado.</span></span></label>
-                </div>
-                <div class="cfg-grupo">
-                    <div class="cfg-grupo-titulo">Qualidade da voz</div>
-                    <select id="cfg-qualidade-voz" aria-label="Qualidade da voz">
-                        <option value="normal">Normal — 32 kbps (economiza internet)</option>
-                        <option value="alta">Alta — 64 kbps (recomendado)</option>
-                        <option value="muito_alta">Muito alta — 96 kbps</option>
-                    </select>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-dtx"><span><b>Economizar internet no silêncio</b><span>Para de enviar áudio enquanto você está calado.</span></span></label>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-red"><span><b>Proteção contra perda de pacotes</b><span>Mantém a voz mais limpa em Wi‑Fi ou internet instável, gastando um pouco mais de banda.</span></span></label>
-                    <div class="cfg-dica">As mudanças valem na hora, inclusive durante uma chamada.</div>
-                </div>
+                <summary><b>Avançado</b><span>Eco, volume automático, qualidade, internet instável e diagnóstico</span></summary>
+                <div class="cfg-dica">Mexa só se tiver problema. As mudanças valem na hora, inclusive durante uma chamada.</div>
+                <label class="cfg-check"><input type="checkbox" id="cfg-eco"><span><b>Cancelamento de eco</b><span>Evita que a voz dos outros volte pelo seu microfone. Recomendado ligado.</span></span></label>
+                <label class="cfg-check"><input type="checkbox" id="cfg-ganho"><span><b>Controle de volume automático</b><span>Nivela o volume da sua voz. Desligue se usa um microfone bom e já regulado.</span></span></label>
+                <label class="cfg-check"><input type="checkbox" id="cfg-ruido"><span><b>Supressão de ruído comum</b><span>Filtro simples do sistema. Fica desligado sozinho quando a por IA está ligada.</span></span></label>
+                <div class="cfg-linha"><span class="cfg-linha-texto"><b>Qualidade da voz</b></span><select id="cfg-qualidade-voz" aria-label="Qualidade da voz">
+                                        <option value="normal">Normal — 32 kbps (economiza internet)</option>
+                                        <option value="alta">Alta — 64 kbps (recomendado)</option>
+                                        <option value="muito_alta">Muito alta — 96 kbps</option>
+                                    </select></div>
+                <label class="cfg-check"><input type="checkbox" id="cfg-dtx"><span><b>Economizar internet no silêncio</b><span>Para de enviar áudio enquanto você está calado.</span></span></label>
+                <label class="cfg-check"><input type="checkbox" id="cfg-red"><span><b>Proteção contra perda de pacotes</b><span>Mantém a voz mais limpa em Wi‑Fi ou internet instável, gastando um pouco mais de internet.</span></span></label>
+                <div class="cfg-linha"><span class="cfg-linha-texto"><b>Microfone parou de funcionar?</b><span>Clique logo depois que ele parar (sem fechar o app) e cole o texto numa mensagem. Ele ajuda a descobrir a causa.</span></span><button id="cfg-copiar-diag-mic">📋 Copiar diagnóstico do microfone</button></div>
                 </details>
             </section>
 
+            <section class="cfg-painel" id="cfg-painel-efeitos">
+                <h2>Efeitos de voz</h2>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Escolha um efeito</div>
+                    <div class="cfg-dica">Todo mundo na chamada ouve o efeito. Para voltar ao normal, escolha "Sem efeito".</div>
+                    <div class="cfg-chips" id="chips-efeito" role="group" aria-label="Efeito de voz"></div>
+                    <select id="cfg-efeito-voz" hidden aria-label="Efeito de voz">
+                                        <option value="nenhum">Sem efeito</option>
+                                        <option value="robo">🤖 Robô</option>
+                                        <option value="grave">🎙️ Voz grossa</option>
+                                        <option value="agudo">🐿️ Voz fina</option>
+                                        <option value="radio">📻 Rádio antigo</option>
+                                        <option value="megafone">📢 Megafone</option>
+                                        <option value="caverna">🕳️ Caverna</option>
+                                        <option value="alien">👽 Alienígena</option>
+                                        <option value="demonio">😈 Demônio</option>
+                                        <option value="agua">🌊 Debaixo d'água</option>
+                                        <option value="bebado">🥴 Bêbado</option>
+                                    </select>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Ouvir como fica</b><span>Use fone. Enquanto o teste está ligado, você ouve a sua voz com o efeito.</span></span><button id="cfg-testar-efeito" type="button">🎧 Testar microfone</button></div>
+                    <div class="cfg-medidor"><div id="efeitos-medidor-barra"></div></div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Meus efeitos</div>
+                    <div id="vozes-criadas"></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Criar um efeito</b><span>Tom, graves e agudos, robô, distorção, vibrato, eco e mais, ouvindo na hora.</span></span><button id="cfg-criar-voz" type="button">🎛️ Criar efeito</button></div>
+                </div>
+            </section>
+
             <section class="cfg-painel cfg-painel-largo" id="cfg-painel-efeito">
-                <button type="button" id="efeito-voltar" class="efeito-voltar">← Voltar para Voz e áudio</button>
+                <button type="button" id="efeito-voltar" class="efeito-voltar">← Voltar para Efeitos de voz</button>
                 <div class="efeito-cabeca">
                     <div>
                         <h2 id="efeito-titulo">Criar efeito de voz</h2>
@@ -1762,28 +1589,187 @@
             </section>
 
             <section class="cfg-painel" id="cfg-painel-video">
-                <h2>Vídeo e transmissão</h2>
+                <h2>Transmissão</h2>
+                <div class="cfg-grupo" id="grupo-envio">
+                    <div class="cfg-grupo-titulo">O que você envia</div>
+                    <div class="cfg-dica">Qualidade da sua tela para os outros.</div>
+                    <div class="segmentado seg-qualidade" id="seg-qualidade" role="group" aria-label="Qualidade da transmissão"></div>
+                    <select id="select-qualidade" hidden aria-label="Qualidade da transmissão">
+                                        <option value="automatico">Automático — 1080p30</option>
+                                        <option value="alta">Alta — 1080p60</option>
+                                        <option value="balanceado" selected>Balanceado — 720p30</option>
+                                        <option value="economia">Economia — 480p15</option>
+                                        <option value="personalizado">Personalizado...</option>
+                                    </select>
+                    <div class="cfg-linha"><div class="dica-config" id="info-nivel-qualidade">Sua qualidade: 720p30 (padrão).</div><button id="btn-ativar-chave" class="btn-secundario" type="button" title="Tem uma chave do administrador? Ative aqui para liberar qualidades maiores.">🔑 Ativar chave</button></div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">O que você vê</div>
+                    <div class="cfg-dica">Tamanho das transmissões dos outros na sua tela.</div>
+                    <div class="segmentado" id="seg-tamanho">
+                                        <button data-tam="pequeno">Pequena</button>
+                                        <button data-tam="medio">Média</button>
+                                        <button data-tam="grande" class="ativo">Grande</button>
+                                        <button data-tam="personalizado">Outra</button>
+                                    </div>
+                                    <div class="linha-slider" id="linha-slider-tamanho" style="display:none;">
+                                        <input type="range" id="slider-tamanho-video" aria-label="Tamanho do vídeo na tela" min="25" max="100" step="5" value="100">
+                                        <span id="valor-tamanho-video">100%</span>
+                                    </div>
+                                    <div class="dica-config">"Grande" ocupa toda a área. Pra tela cheia de verdade, passe o mouse sobre a transmissão e use o botão ⤢.</div>
+                </div>
+                <details class="cfg-avancado" id="cfg-video-avancado">
+                <summary><b>Avançado</b><span>Resolução, FPS, bitrate, codec e simulcast</span></summary>
+                <div class="cfg-dica" id="dica-escolha-outra">Para escolher a resolução, o FPS e o bitrate, selecione <b>Outra</b> em "O que você envia".</div>
+                <div id="painel-personalizado-voz">
+                <div class="grade-campos">
+                                                <div class="campo campo-resolucao"><label>Resolução (largura × altura)</label>
+                                                    <div class="linha-campos">
+                                                        <input type="number" id="custom-largura" value="1920" min="160" max="3840" step="2">
+                                                        <span>×</span>
+                                                        <input type="number" id="custom-altura" value="1080" min="90" max="2160" step="2">
+                                                        <select id="custom-preset" aria-label="Resoluções prontas" title="Resoluções prontas">
+                                                            <option value="">Prontas...</option>
+                                                            <option value="854x480">480p</option>
+                                                            <option value="1280x720">720p</option>
+                                                            <option value="1920x1080">1080p</option>
+                                                            <option value="2560x1440">1440p</option>
+                                                            <option value="3840x2160">4K</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="campo"><label>FPS máx.</label><input type="number" id="custom-fps" value="60" min="1" max="60"></div>
+                                                <div class="campo"><label>Bitrate (Mbps)</label><input type="number" id="custom-bitrate" value="6" min="0.1" max="50" step="0.1"></div>
+                                            </div>
+                <div class="dica-personalizado" id="dica-personalizado-texto">Limites: resolução de 160×90 até 3840×2160 · FPS de 1 a 60 · bitrate de 0,1 a 50 Mbps. Valores fora disso são ajustados sozinhos.</div>
+                </div>
+                <div class="cfg-linha"><span class="cfg-linha-texto"><b>Codec de vídeo</b><span>O "idioma" da compressão. H264 usa a placa de vídeo (mais leve). Só troque se a transmissão sair com defeito.</span></span><select id="select-codec" aria-label="Codec de vídeo" title="H264 usa a placa de vídeo (alivia o processador); VP8 usa o processador. Não dá pra trocar durante a transmissão.">
+                                        <option value="h264">H264 (placa de vídeo)</option>
+                                        <option value="vp8">VP8 (processador)</option>
+                                    </select></div>
+                <label class="cfg-check" title="Envia várias versões da transmissão (em qualidades diferentes), e quem assiste com conexão ruim recebe uma mais leve. Gasta mais processamento de quem transmite, e o H264 passa a usar o processador em vez da placa de vídeo. Não dá pra trocar durante a transmissão."><input type="checkbox" id="custom-simulcast"><span><b>Simulcast (várias qualidades ao mesmo tempo)</b><span>Cada pessoa recebe a versão que a internet dela aguenta. Usa mais o seu PC. Deixe desligado se ninguém reclama de travar.</span></span></label>
+                </details>
+            </section>
+
+            <section class="cfg-painel" id="cfg-painel-flutuante">
+                <h2>Janela flutuante</h2>
+                <div class="cfg-grupo">
+                    <label class="cfg-check" title="Mostra a sala de voz por cima de outros programas e jogos."><input type="checkbox" id="check-janela-flutuante"><span><b>Mostrar a sala de voz por cima do jogo</b><span>Um cartão pequeno com quem está na sala e os botões de microfone, áudio e sair. Só aparece durante a chamada. Arraste pelo topo para mudar de lugar.</span></span></label>
+                    <div class="cfg-dica">Em jogo de tela cheia "exclusiva" o Windows pode escondê-la. Em janela sem bordas ela aparece normalmente.</div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">O que aparece nela</div>
+                    <label class="cfg-check" title="Mostra na janela flutuante a última mensagem nova do chat que você está vendo. Fica desligado por padrão."><input type="checkbox" id="check-flutuante-chat"><span><b>Última mensagem do chat</b><span>Se você transmite a tela inteira, quem assiste também vê.</span></span></label>
+                    <label class="cfg-check" title="Mostra um aviso rápido quando alguém entra ou sai da sala de voz."><input type="checkbox" id="check-flutuante-avisos" checked><span><b>Aviso de quem entra e sai</b></span></label>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Transparência</b></span><span class="cfg-regua"><input type="range" id="slider-flutuante-opacidade" aria-label="Transparência da janela flutuante" min="30" max="100" step="5" value="100"><span id="valor-flutuante-opacidade">100%</span></span></div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Atalhos</div>
+                    <label class="cfg-check" title="Com a janela flutuante ligada, Ctrl+Shift+F esconde e mostra ela de qualquer programa."><input type="checkbox" id="check-flutuante-atalho" checked><span><b>Esconder ou mostrar</b><span>Ctrl+Shift+F, em qualquer programa.</span></span></label>
+                    <div class="dica-config" id="aviso-flutuante-atalho" style="display:none;">Não consegui reservar o Ctrl+Shift+F (outro programa já usa). A janela funciona normalmente, só sem o atalho.</div>
+                    <label class="cfg-check" title="O mouse atravessa a janela e vai direto para o jogo (ela só mostra). Use Ctrl+Shift+G para voltar ao normal e poder clicar nos botões dela."><input type="checkbox" id="check-flutuante-clique"><span><b>Deixar o clique passar direto para o jogo</b><span>Ctrl+Shift+G liga e desliga. Ligado, os botões da janelinha não respondem.</span></span></label>
+                </div>
             </section>
 
             <section class="cfg-painel" id="cfg-painel-aparencia">
                 <h2>Aparência</h2>
+                <div class="cfg-dica cfg-intro">Vale só para você e fica salvo neste computador.</div>
+                <div class="cfg-grupo" id="grupo-layouts">
+                    <div class="cfg-grupo-titulo">Layout</div>
+                    <div class="cfg-dica">Como o app fica organizado.</div>
+                    <div class="lista-layouts" id="lista-layouts"></div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Tema e cores</div>
+                    <div class="lista-temas" id="lista-temas"></div>
+                    <div class="cfg-rotulo">Cores próprias (mexer em uma vira o tema "Personalizado")</div>
+                    <div class="linha-cores">
+                                            <label>Destaque <input type="color" id="cor-sinal"></label>
+                                            <label>Fundo <input type="color" id="cor-bg"></label>
+                                            <label>Painéis <input type="color" id="cor-painel"></label>
+                                            <label>Texto <input type="color" id="cor-texto"></label>
+                                        </div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Texto e formas</div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Fonte</b></span><select id="select-fonte" aria-label="Fonte das letras"></select></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Tamanho da interface</b></span><span class="cfg-regua"><input type="range" id="slider-zoom" aria-label="Tamanho da interface" min="80" max="150" step="5" value="100"><span id="valor-zoom">100%</span></span></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Arredondamento dos cantos</b></span><span class="cfg-regua"><input type="range" id="slider-raio" aria-label="Arredondamento dos cantos" min="0" max="20" step="1" value="6"><span id="valor-raio">6 px</span></span></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Formato das fotos e ícones</b></span><select id="select-avatar" aria-label="Formato da foto">
+                                            <option value="circulo">Círculo</option>
+                                            <option value="arredondado">Arredondado</option>
+                                            <option value="quadrado">Quadrado</option>
+                                        </select></div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Restaurar o padrão</b><span>Volta o tema, as cores, a fonte, o tamanho e os cantos.</span></span><button type="button" id="btn-restaurar-estilo">Restaurar</button></div>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Imagens</div>
+                    <details class="cfg-avancado" id="grupo-fundo">
+                <summary><b>Foto de fundo</b><span>Uma foto atrás do app inteiro</span></summary>
+                <div class="dica-config">Aparece só no seu computador. A foto é reduzida (até 1920 px) e guardada dentro do app, então fica leve.</div>
+                                    <div class="linha-botoes-fundo">
+                                        <button id="btn-escolher-fundo">Escolher foto</button>
+                                        <button id="btn-remover-fundo" disabled>Remover</button>
+                                    </div>
+                                    <input type="file" id="input-arquivo-fundo" accept="image/*" style="display:none;">
+                                    <div class="dica-config" id="info-fundo">Nenhuma foto escolhida.</div>
+
+                                    <div class="rotulo-config">Escurecer a foto</div>
+                                    <div class="linha-slider" style="display:flex;">
+                                        <input type="range" id="slider-fundo-escuro" aria-label="Escurecer a foto de fundo" min="0" max="90" step="5" value="60">
+                                        <span id="valor-fundo-escuro">60%</span>
+                                    </div>
+                                    <div class="rotulo-config">Desfoque</div>
+                                    <div class="linha-slider" style="display:flex;">
+                                        <input type="range" id="slider-fundo-desfoque" aria-label="Desfocar a foto de fundo" min="0" max="20" step="1" value="0">
+                                        <span id="valor-fundo-desfoque">0 px</span>
+                                    </div>
+                                    <div class="dica-config">Se o texto ficar difícil de ler, aumente o escurecimento.</div>
+                </details>
+                    <details class="cfg-avancado" id="grupo-imagens">
+                <summary><b>Imagem por parte do app</b><span>Aceita GIF e vídeo curto</span></summary>
+                <div class="dica-config">Ponha uma imagem atrás de cada parte do app. Aceita PNG, JPG, WebP, AVIF, <b>GIF e WebP animados</b> e vídeos curtos em loop (MP4 ou WebM, sem som). Até 30 MB cada. Fica só neste computador. Animações gastam um pouco de processador: se o PC pesar, use imagem parada ou remova.</div>
+                <div id="lista-areas-imagem"></div>
+                </details>
+                </div>
             </section>
 
             <section class="cfg-painel" id="cfg-painel-som">
                 <h2>Avisos e sons</h2>
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Mensagens diretas</div>
-                    <label class="cfg-check"><input type="checkbox" id="cfg-aviso-dm"><span><b>Avisar quando chegar mensagem direta</b><span>Aparece um aviso no canto da tela com quem mandou. Com o Estrivisor minimizado, na bandeja ou atrás de outra janela, o aviso aparece no canto do Windows. Clique no aviso para abrir a conversa.</span></span></label>
+                    <label class="cfg-check"><input type="checkbox" id="cfg-aviso-dm"><span><b>Avisar quando chegar mensagem direta</b><span>Aparece no canto da tela. Com o app minimizado ou na bandeja, aparece no canto do Windows. Clique no aviso para abrir a conversa.</span></span></label>
                     <label class="cfg-check"><input type="checkbox" id="cfg-aviso-dm-texto"><span><b>Mostrar o texto da mensagem no aviso</b><span>Desligado, o aviso diz só quem mandou (bom se outras pessoas veem a sua tela).</span></span></label>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Sons do app</div>
+                    <label class="cfg-check"><input type="checkbox" id="check-sons-ativo" checked><span><b>Tocar os sons do app</b><span>Mensagens, entrada e saída da sala, microfone e mais.</span></span></label>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>Volume dos sons</b></span><span class="cfg-regua"><input type="range" id="slider-sons" aria-label="Volume dos sons do app" min="0" max="100" step="5" value="60"><span id="valor-sons">60%</span></span></div>
+                    <details class="cfg-avancado" id="grupo-sons">
+                <summary><b>Cada som</b><span>Desligue um por um ou troque por um arquivo seu</span></summary>
+                <div class="dica-config">MP3, WAV ou OGG de até 1 MB e 6 segundos. Fica só neste computador.</div>
+                <div id="lista-sons"></div>
+                </details>
                 </div>
             </section>
 
-            <section class="cfg-painel" id="cfg-painel-flutuante">
-                <h2>Janela flutuante</h2>
-            </section>
-
-            <section class="cfg-painel" id="cfg-painel-discord">
-                <h2>Discord</h2>
+            <section class="cfg-painel" id="cfg-painel-geral">
+                <h2>Geral</h2>
+                <div class="cfg-grupo" id="grupo-inicio-windows">
+                    <div class="cfg-grupo-titulo">Ao ligar o computador</div>
+                    <label class="cfg-check"><input type="checkbox" id="check-iniciar-windows"><span><b>Iniciar o Estrivisor junto com o Windows</b></span></label>
+                    <label class="cfg-check"><input type="checkbox" id="check-iniciar-escondido"><span><b>Abrir escondido, só no ícone perto do relógio</b></span></label>
+                    <div class="cfg-dica" id="dica-inicio-windows">Assim você já fica online e recebe ligações e mensagens sem precisar abrir o app.</div>
+                </div>
+                <div class="cfg-grupo" id="cfg-grupo-discord">
+                    <div class="cfg-grupo-titulo">Discord</div>
+                    <label class="cfg-check" title="Mostra no seu perfil do Discord que você está usando o Estrivisor (online, em canal de voz ou transmitindo). Desmarque para não aparecer nada."><input type="checkbox" id="check-presenca-discord" checked><span><b>Mostrar o Estrivisor no meu perfil do Discord</b><span>Se você está online, em canal de voz ou transmitindo.</span></span></label>
+                    <label class="cfg-check" id="rotulo-mostrar-janela" title="Mostra no seu perfil do Discord o nome da janela que você está transmitindo."><input type="checkbox" id="check-mostrar-janela" checked><span><b>Mostrar o nome da janela que eu transmito</b><span>Desmarque se o título puder revelar algo, como a aba do navegador.</span></span></label>
+                </div>
+                <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Chat</div>
+                    <label class="cfg-check" title="Quando alguém manda um link, o servidor do Estrivisor abre a página e mostra o título e a descrição. Desmarque para ver só o link."><input type="checkbox" id="check-previa-links" checked><span><b>Mostrar prévia dos links</b><span>Quem abre o site é o servidor do Estrivisor, não o seu PC: o site não vê o seu IP.</span></span></label>
+                </div>
             </section>
 
             <section class="cfg-painel" id="cfg-painel-acesso">
@@ -1809,14 +1795,8 @@
                 <div class="cfg-grupo">
                     <div><b>Estrivisor</b> <span class="cfg-dica" id="cfg-versao"></span></div>
                     <div class="cfg-dica">Voz, chat e transmissão de tela entre amigos.</div>
-                    <div class="cfg-dica">Atalho: <b>Ctrl + ,</b> abre estas configurações. <b>Esc</b> fecha.</div>
-                    <div class="cfg-linha-botoes"><button id="cfg-ver-novidades">📖 Ver o que há de novo</button></div>
-                </div>
-                <div class="cfg-grupo" id="grupo-inicio-windows">
-                    <div class="titulo-config">Ao ligar o computador</div>
-                    <label class="opcao-discord"><input type="checkbox" id="check-iniciar-windows"> <span>Iniciar o Estrivisor junto com o Windows</span></label>
-                    <label class="opcao-discord"><input type="checkbox" id="check-iniciar-escondido"> <span>Abrir escondido, só no ícone perto do relógio</span></label>
-                    <div class="dica-config" id="dica-inicio-windows">Assim você já fica online e recebe ligações e mensagens sem precisar abrir o app.</div>
+                    <div class="cfg-linha"><span class="cfg-linha-texto"><b>O que há de novo</b></span><button id="cfg-ver-novidades">📖 Ver o que há de novo</button></div>
+                    <div class="cfg-linha" id="cfg-linha-atalho"><span class="cfg-linha-texto"><b>Abrir as configurações</b><span>Esc fecha.</span></span><b>Ctrl + ,</b></div>
                 </div>
             </section>
         </div>

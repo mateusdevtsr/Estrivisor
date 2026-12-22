@@ -100,6 +100,12 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
     const dt = (t - ant.t) / 1000;
     if (dt <= 0 || dt > MAX_DT_S) { sessao.delete(usuario); return; }
     const p = pessoa(usuario);
+    // Estava em chamada na virada do ano (um aviso antes e outro depois da meia-noite de Brasília).
+    const ano = Number(diaDe(t).slice(0, 4));
+    if (Number(diaDe(ant.t).slice(0, 4)) === ano - 1) {
+      if (!Array.isArray(p.viradas)) p.viradas = [];
+      if (!p.viradas.includes(ano)) p.viradas.push(ano);
+    }
     const d = dia(p, t);
     p.voz += dt; d.voz += dt;
     if (horaDe(t) < 6) p.noite += dt;

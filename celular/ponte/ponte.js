@@ -357,7 +357,7 @@ window.electronAPI = {
   // Só no celular: entrou/saiu da chamada (liga/desliga o aviso "Na chamada" do Android).
   vozMudou,
 
-  // Só no celular: notificações (Configurações > Sons do app > Notificações no celular).
+  // Só no celular: notificações (Configurações > Avisos e sons > Notificações no celular).
   notificacoesCelular: {
     ler: async () => ({ ...prefsNotif(), disponivel: PUSH_ATIVO, permissao: notif.permissao, registrado: Boolean(notif.token), erro: notif.erro }),
     definir: async (novas) => {

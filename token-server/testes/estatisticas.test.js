@@ -144,3 +144,22 @@ test('conquistas: ganha ao bater a meta e mostra o progresso', () => {
   assert.strictEqual(avaliar({ ...base, msgs: 99999 }).find((c) => c.id === 'tagarela').valor, 300, 'progresso nunca passa da meta');
   assert.strictEqual(new Set(LISTA.map((c) => c.id)).size, LISTA.length);
 });
+
+test('virada do ano: conta só quem estava em chamada antes E depois da meia-noite de Brasília, uma vez, e fica gravado', () => {
+  const arquivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'virada-')), 'e.json');
+  const { e, passa, hora } = nova({ arquivo });
+  const viradas = (u) => (e.exportarDe(u) || {}).viradas;
+  hora('2027-01-01T02:59:50Z'); // 23:59:50 em Brasília
+  e.aviso('ficou', 's1', voz); e.aviso('saiu', 's1', voz); e.aviso('fora', 's1', { voz: false });
+  passa(20);
+  e.aviso('ficou', 's1', voz); e.aviso('saiu', 's1', { voz: false }); e.aviso('fora', 's1', voz); e.aviso('chegou', 's1', voz);
+  passa(10);
+  for (const u of ['ficou', 'fora', 'chegou']) e.aviso(u, 's1', voz);
+  assert.deepStrictEqual(viradas('ficou'), [2027]);
+  for (const u of ['saiu', 'fora', 'chegou']) assert.strictEqual(viradas(u), undefined, u);
+  // meia-noite em UTC (21h em Brasília) não é virada
+  hora('2028-12-31T23:59:50Z'); e.aviso('chegou', 's1', voz); passa(20); e.aviso('chegou', 's1', voz);
+  assert.strictEqual(viradas('chegou'), undefined);
+  e.gravarAgora();
+  assert.deepStrictEqual(nova({ arquivo }).e.exportarDe('ficou').viradas, [2027]);
+});

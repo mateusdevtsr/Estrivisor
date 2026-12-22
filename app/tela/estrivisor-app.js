@@ -444,7 +444,18 @@ function mapearQualidade(q) {
 // Renderização da lista de canais (sidebar)
 // ============================================================
 // ---------- Excluir canais (só o dono; some pra todo mundo do servidor) ----------
+// Saiu da voz com um chat aberto por trás: volta pra ele (sem recarregar, então o que você estava escrevendo fica).
 function mostrarAreaVazia() {
+    if (canalTextoAtual) {
+        document.getElementById('cabecalho-canal').innerHTML = `<span class="icone-canal">#</span> <span>${escaparHtml(canalTextoAtual.nome)}</span>`;
+        document.getElementById('area-vazia').style.display = 'none';
+        document.getElementById('area-voz').style.display = 'none';
+        document.getElementById('area-texto').style.display = 'flex';
+        atualizarCinemaDuplo();
+        chatCanal.marcarVisto();
+        renderizarListaCanais();
+        return;
+    }
     document.getElementById('cabecalho-canal').innerHTML = '<span>Selecione um canal na lateral</span>';
     document.getElementById('area-texto').style.display = 'none';
     document.getElementById('area-voz').style.display = 'none';
@@ -627,7 +638,9 @@ function renderizarListaCanais() {
     servidorAtual.canais.filter(c => c.tipo === 'texto').forEach(canal => {
         const item = document.createElement('div');
         const abertoAgora = canalTextoAtual && canalTextoAtual.id === canal.id;
-        const pendentesLeitura = abertoAgora && chatCanal.ativo() ? 0 : naoLidas(chaveCanalTexto(servidorAtual.id, canal.id));
+        // Chat aberto, mas escondido atrás da voz: as mensagens novas contam como não lidas.
+        const lendoAgora = abertoAgora && chatCanal.ativo() && document.getElementById('area-texto').style.display === 'flex';
+        const pendentesLeitura = lendoAgora ? 0 : naoLidas(chaveCanalTexto(servidorAtual.id, canal.id));
         item.className = 'item-canal' + (abertoAgora ? ' ativo' : '') + (pendentesLeitura ? ' nao-lido' : '');
         item.title = canal.nome; // no layout Compacto/Cinema só o ícone aparece
         item.innerHTML = `<span class="icone-canal">#</span><span>${escaparHtml(canal.nome)}</span>${pendentesLeitura ? `<span class="badge-nl">${pendentesLeitura > 99 ? '99+' : pendentesLeitura}</span>` : ''}`;
@@ -1422,11 +1435,34 @@ function estadoConectado() {
     return (LivekitClient.ConnectionState && LivekitClient.ConnectionState.Connected) || 'connected';
 }
 
-function entrarCanalTexto(canal) {
+// Último canal de texto aberto em cada servidor (só neste aparelho): o app abre direto nele.
+const CHAVE_ULTIMO_TEXTO = 'estrivisor_ultimo_texto';
+function lerUltimosTextos() {
+    try { const d = JSON.parse(localStorage.getItem(CHAVE_ULTIMO_TEXTO) || '{}'); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; }
+    catch (e) { return {}; }
+}
+function guardarUltimoTexto(servidorId, canalId) {
+    const antes = lerUltimosTextos();
+    delete antes[servidorId]; // volta pro fim da fila: os mais antigos saem primeiro
+    const d = Object.fromEntries([...Object.entries(antes).slice(-49), [servidorId, canalId]]);
+    try { localStorage.setItem(CHAVE_ULTIMO_TEXTO, JSON.stringify(d)); } catch (e) { /* só nesta sessão */ }
+}
+function canalInicial(canais, ultimoId) {
+    const textos = (canais || []).filter((c) => c && c.tipo === 'texto');
+    return textos.find((c) => c.id === ultimoId) || textos[0] || null;
+}
+function abrirCanalInicial() {
+    if (canalTextoAtual || ehCelular() || !servidorAtual.id || !obterNomeUsuario()) return; // no celular a lista de canais vem primeiro
+    const canal = canalInicial(servidorAtual.canais, lerUltimosTextos()[servidorAtual.id]);
+    if (canal) entrarCanalTexto(canal, { semFoco: true });
+}
+
+function entrarCanalTexto(canal, { semFoco = false } = {}) {
     if (!obterNomeUsuario()) return mostrarNotificacao('Aguarde o perfil carregar ou defina seu nome primeiro.');
     const servidorId = servidorAtual.id;
     sairDoTextoAtual();
     canalTextoAtual = canal;
+    guardarUltimoTexto(servidorId, canal.id);
     document.getElementById('cabecalho-canal').innerHTML = `<span class="icone-canal">#</span> <span>${escaparHtml(canal.nome)}</span>`;
     document.getElementById('area-vazia').style.display = 'none';
     // No Cinema, se você está numa sala de voz, a transmissão continua na tela ao lado do chat.
@@ -1440,7 +1476,7 @@ function entrarCanalTexto(canal) {
         podeModerar: () => servidorAtual.id === servidorId && servidorAtual.souDono === true
     });
     renderizarListaCanais();
-    document.getElementById('input-mensagem').focus();
+    if (!semFoco) document.getElementById('input-mensagem').focus();
 }
 
 // ============================================================
@@ -1861,7 +1897,7 @@ if (window.electronAPI && window.electronAPI.notificacoesCelular) {
     }, 1000);
 }
 
-// Configurações > Sons do app > Notificações no celular (só aparece no app de celular).
+// Configurações > Avisos e sons > Notificações no celular (só aparece no app de celular).
 (function montarOpcoesDeNotificacao() {
     const api = window.electronAPI && window.electronAPI.notificacoesCelular;
     const painel = document.getElementById('cfg-painel-som');
@@ -2114,6 +2150,41 @@ document.getElementById('select-fontes').addEventListener('change', async () => 
 function atualizarPainelPersonalizado() {
     const personalizado = document.getElementById('select-qualidade').value === 'personalizado';
     document.getElementById('painel-personalizado-voz').style.display = personalizado ? 'flex' : 'none';
+    document.getElementById('dica-escolha-outra').style.display = personalizado ? 'none' : '';
+    desenharBotoesQualidade();
+}
+// Botões da qualidade (Configurações > Transmissão). Quem manda continua sendo o seletor escondido:
+// o botão só muda o seletor e dispara o mesmo evento, então cadeado, chave e salvar funcionam igual.
+const BOTOES_QUALIDADE = [
+    ['economia', '480p', '15 fps'], ['balanceado', '720p', '30 fps'], ['automatico', '1080p', '30 fps'],
+    ['alta', '1080p', '60 fps'], ['personalizado', 'Outra', 'você escolhe']
+];
+function desenharBotoesQualidade() {
+    const sel = document.getElementById('select-qualidade');
+    const caixa = document.getElementById('seg-qualidade');
+    if (!caixa.children.length) {
+        for (const [valor, nome, detalhe] of BOTOES_QUALIDADE) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.dataset.valor = valor;
+            const forte = document.createElement('b'), fraco = document.createElement('span');
+            forte.textContent = nome; fraco.textContent = detalhe;
+            b.append(forte, fraco);
+            b.addEventListener('click', () => {
+                sel.value = valor;
+                sel.dispatchEvent(new Event('change'));
+                if (valor === 'personalizado') document.getElementById('cfg-video-avancado').open = true;
+            });
+            caixa.appendChild(b);
+        }
+    }
+    for (const b of caixa.children) {
+        const [, nome] = BOTOES_QUALIDADE.find(([v]) => v === b.dataset.valor);
+        const trancada = opcaoTrancada(b.dataset.valor);
+        b.classList.toggle('ativo', b.dataset.valor === sel.value);
+        b.setAttribute('aria-pressed', String(b.dataset.valor === sel.value));
+        b.querySelector('b').textContent = (trancada ? '🔒 ' : '') + nome;
+        b.title = trancada ? 'Precisa de uma chave do administrador. Clique para ativar.' : '';
+    }
 }
 document.getElementById('select-qualidade').addEventListener('change', () => {
     const sel = document.getElementById('select-qualidade');
@@ -2152,6 +2223,7 @@ function aplicarNivelQualidade() {
         const base = TEXTO_OPCAO[op.value];
         if (base) op.textContent = (opcaoTrancada(op.value) ? '🔒 ' : '') + base;
     }
+    desenharBotoesQualidade();
     const info = document.getElementById('info-nivel-qualidade');
     const dicaCustom = document.getElementById('dica-personalizado-texto');
     if (qualidadeConta) {
@@ -2179,7 +2251,7 @@ function aplicarNivelQualidade() {
         // Se a escolha salva está trancada (ex.: era 1080p antes da chave existir), volta pro 720p30.
         if (opcaoTrancada(sel.value)) {
             sel.value = 'balanceado';
-            mostrarNotificacao('A qualidade padrão agora é 720p30. Para qualidades maiores, ative uma chave nas configurações de vídeo.', 'info');
+            mostrarNotificacao('A qualidade padrão agora é 720p30. Para qualidades maiores, ative uma chave em Configurações > Transmissão.', 'info');
         }
         qualidadeValida = sel.value;
         atualizarPainelPersonalizado();
@@ -4286,7 +4358,7 @@ function salvarConfigSons() {
 function contextoDeSons() {
     if (!contextoSons) {
         contextoSons = new AudioContext();
-        // Sai pelo mesmo alto-falante escolhido em Voz e áudio (se o navegador permitir).
+        // Sai pelo mesmo alto-falante escolhido em Voz e microfone (se o navegador permitir).
         try { if (typeof prefsAudio !== 'undefined' && prefsAudio.saidaId && contextoSons.setSinkId) contextoSons.setSinkId(prefsAudio.saidaId).catch(() => {}); } catch (e) { /* usa o padrão */ }
     }
     if (contextoSons.state === 'suspended') contextoSons.resume().catch(() => {});
@@ -4942,7 +5014,7 @@ function renderizarFesta() {
         n.textContent = 'Janela flutuante (sobre o jogo)';
         const d = document.createElement('span');
         d.className = 'desc-layout';
-        d.textContent = 'Liga/desliga o cartão da sala de voz por cima do jogo. Combina com qualquer layout; os ajustes estão no menu abaixo.';
+        d.textContent = 'Liga/desliga o cartão da sala de voz por cima do jogo. Combina com qualquer layout; os ajustes estão na aba Janela flutuante.';
         fl.appendChild(n);
         fl.appendChild(d);
         fl.addEventListener('click', () => {
@@ -5066,10 +5138,16 @@ function atualizarSubMembrosVoz() {
     servidorAtual.canais.filter((c) => c.tipo === 'voz').forEach((canal) => {
         const sub = document.getElementById('sub-membros-' + canal.id);
         if (!sub) return;
+        const aoVivo = vozConectada() && canalVozAtual && canalVozAtual.id === canal.id;
+        if (!aoVivo) { // só remonta quando algo mudou (a presença chega a cada 10 s, quase sempre igual)
+            const assinatura = JSON.stringify([obterIdentidadeUsuario(), [...presencaParticipantes].filter(([, i]) => i.canalVoz === canal.id)]);
+            if (sub.assinatura === assinatura) return;
+            sub.assinatura = assinatura;
+        } else sub.assinatura = null;
         sub.innerHTML = '';
 
         // Canal em que você está: lista ao vivo (quem fala, menu de áudio...).
-        if (vozConectada() && canalVozAtual && canalVozAtual.id === canal.id) {
+        if (aoVivo) {
             const participantes = [roomVoz.localParticipant, ...roomVoz.remoteParticipants.values()];
             participantes.forEach(p => {
                 const nome = p.name || p.identity || '?';
@@ -5112,7 +5190,7 @@ function atualizarSubMembrosVoz() {
 
 // ============================================================
 // Perfil, conquistas e resumo. Os números são medidos pelo SERVIDOR (tempo em chamada, mensagens...);
-// o app só pede e desenha. Opções (Configurações > Privacidade > Perfil e estatísticas): perfil privado e registrar jogos.
+// o app só pede e desenha. Opções (Configurações > Privacidade > Seu perfil): perfil privado e registrar jogos.
 // ============================================================
 const CHAVE_PERFIL_PRIVADO = 'estrivisor_perfil_privado';
 const CHAVE_REGISTRAR_JOGOS = 'estrivisor_registrar_jogos';
@@ -5163,7 +5241,7 @@ function desenharPerfil(d) {
         itens.forEach((i) => { const l = elemento('div', 'perfil-linha'); l.appendChild(elemento('span', '', i.nome)); l.appendChild(elemento('span', 'perfil-vazio', P.formatarDuracao(i.s))); corpo.appendChild(l); });
     };
     lista('MAIS TEMPO EM CHAMADA COM', d.topParceiros, 'Ainda sem dados.');
-    lista('JOGOS MAIS TRANSMITIDOS', d.topJogos, d.perfil.meu ? 'Nada ainda. Para registrar, ligue em Configurações > Privacidade > Perfil e estatísticas.' : 'Nada registrado.');
+    lista('JOGOS MAIS TRANSMITIDOS', d.topJogos, d.perfil.meu ? 'Nada ainda. Para registrar, ligue em Configurações > Privacidade > Seu perfil.' : 'Nada registrado.');
     const ganhas = d.conquistas.filter((c) => c.ganha).length;
     corpo.appendChild(elemento('div', 'perfil-sec', `CONQUISTAS — ${ganhas} de ${d.conquistas.length}`));
     const gc = elemento('div', 'conquistas-grade');
@@ -5408,21 +5486,23 @@ function seloCargo(c) {
     s.title = CARGOS[c].dica;
     return s;
 }
-function linhaConquistas(usuario) {
+function linhaConquistas(usuario, { quantas = 3 } = {}) {
     const lista = conquistasMembros.get(String(usuario));
     const cargos = cargosDe(usuario);
-    if (!lista && !cargos.length) return null;
-    const linha = document.createElement('span');
-    linha.className = 'linha-cargos';
-    cargos.forEach((c) => linha.appendChild(seloCargo(c)));
-    if (lista) {
+    const comMedalhas = Boolean(lista) && quantas > 0;
+    if (!comMedalhas && !cargos.length) return null;
+    // Cargo em uma linha, medalhas na de baixo: ficam alinhadas em todo mundo.
+    const linhas = document.createDocumentFragment();
+    const novaLinha = () => { const l = document.createElement('span'); l.className = 'linha-cargos'; linhas.appendChild(l); return l; };
+    if (cargos.length) { const l = novaLinha(); cargos.forEach((c) => l.appendChild(seloCargo(c))); }
+    if (comMedalhas) { // na lista vão poucas, pra não poluir; todas aparecem no perfil e ao passar o mouse
         const el = document.createElement('span');
         el.className = 'legenda-conquistas';
-        el.textContent = lista.slice(0, 6).map((c) => c.icone).join('') + (lista.length > 6 ? ` +${lista.length - 6}` : '');
+        el.textContent = lista.slice(0, quantas).map((c) => c.icone).join('') + (lista.length > quantas ? ` +${lista.length - quantas}` : '');
         el.title = lista.map((c) => `${c.icone} ${c.titulo}`).join('\n');
-        linha.appendChild(el);
+        novaLinha().appendChild(el);
     }
-    return linha;
+    return linhas;
 }
 function iniciarPing() {
     pararPing();
@@ -5465,6 +5545,7 @@ function sairDoTextoAtual() {
 function definirServidorAtual(servidor) {
     const antigo = servidorAtual.id;
     // Trocar de servidor NÃO tira você do online do anterior: o app segue avisando presença em todos.
+    if (antigo !== servidor.id) sairDoTextoAtual(); // o chat aberto era do outro servidor
     servidorAtual = { ...servidor, chave: servidor.id };
     try { localStorage.setItem(CHAVE_SERVIDOR_ATUAL, servidor.id); } catch (e) {}
     presencaParticipantes.clear();
@@ -5474,6 +5555,7 @@ function definirServidorAtual(servidor) {
     atualizarControlesDoServidor();
     atualizarListaOnline();
     mostrarAreaVazia();
+    abrirCanalInicial();
     iniciarPing();
 }
 
@@ -5596,7 +5678,7 @@ function renderizarBarraServidores() {
     const btnAmigos = document.createElement('button');
     btnAmigos.className = 'btn-servidor' + (amigosAbertos() ? ' ativo' : '');
     btnAmigos.title = 'Amigos e mensagens diretas';
-    btnAmigos.innerHTML = '<span class="icone-servidor" style="background:#262b31;font-size:20px;">👥</span>';
+    btnAmigos.innerHTML = '<span class="icone-servidor icone-amigos"><svg class="ico-linha" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 5h16v11H9.5L5 20v-4H4z"/></svg></span>';
     const nAmigos = totalDmNaoLidas() + (amigosEstado.recebidos || []).length;
     if (nAmigos) { const b = document.createElement('span'); b.className = 'badge-servidor'; b.textContent = nAmigos > 99 ? '99+' : String(nAmigos); btnAmigos.appendChild(b); }
     btnAmigos.addEventListener('click', () => (amigosAbertos() ? fecharAmigos() : abrirAmigos()));
@@ -5737,7 +5819,7 @@ async function criarMeuServidor() {
     try {
         const d = await api('POST', '/servidores', { nome, icone: iconeNovoServidor || undefined, nomeUsuario: nomeUsuarioAtual });
         await entrarNoServidorRecebido(d.servidor);
-        mostrarNotificacao(`Servidor "${d.servidor.nome}" criado! Gere um convite em ⚙️ pra chamar seus amigos.`, 'info');
+        mostrarNotificacao(`Servidor "${d.servidor.nome}" criado! Gere um convite nos ajustes do servidor (botão ao lado do nome) pra chamar seus amigos.`, 'info');
     } catch (err) { erroInicio(err); } finally { ocupadoInicio = false; }
 }
 
@@ -5970,24 +6052,31 @@ document.getElementById('ajustes-perigo').addEventListener('click', async () => 
 });
 
 
+let assinaturaMembros = '';
+const porNome = (a, b) => String(a || '').localeCompare(String(b || ''), 'pt-BR', { sensitivity: 'base' });
 function atualizarListaOnline() {
     atualizarSubMembrosVoz(); // quem está em cada canal de voz (embaixo do canal)
-    const lista = document.getElementById('lista-online');
-    const titulo = document.getElementById('titulo-online');
-    lista.innerHTML = '';
 
-    const todos = [...presencaParticipantes.entries()];
-    titulo.textContent = `ONLINE — ${todos.length}`;
+    // A presença chega a cada 10 s, quase sempre igual: só remonta a lista quando algo mudou.
+    const assinatura = JSON.stringify([servidorAtual.id, servidorAtual.dono, obterIdentidadeUsuario(), servidorAtual.membros,
+        (servidorAtual.canais || []).map((c) => [c.id, c.nome]), [...presencaParticipantes], [...conquistasMembros], [...cargosMembros]]);
+    if (assinatura === assinaturaMembros) return;
+    assinaturaMembros = assinatura;
+
+    const lista = document.getElementById('lista-online');
+    lista.innerHTML = '';
+    const todos = [...presencaParticipantes.entries()].sort((a, b) => porNome(a[1].nome, b[1].nome));
+    document.getElementById('titulo-online').textContent = `ONLINE — ${todos.length}`;
 
     todos.forEach(([identity, info]) => {
-        const canal = info.canalVoz ? servidorAtual.canais.find(c => c.id === info.canalVoz) : null;
+        // A sala em que a pessoa está já aparece na esquerda, embaixo do canal: aqui fica só o "Ao vivo" (com a prévia).
+        const aoVivo = info.transmitindo && servidorAtual.canais.some((c) => c.id === info.canalVoz);
         const item = document.createElement('div');
         item.className = 'item-membro';
         item.innerHTML = `
             <span class="avatar-participante"></span>
             <span class="info-membro">
-                <span>${htmlNomeComConta(info.nome, info.conta)}</span>
-                ${canal ? `<span class="legenda-canal-voz">🔊 ${escaparHtml(canal.nome)}${info.transmitindo ? ` · <span class="ao-vivo-texto" data-previa-de="${escaparHtml(identity)}">AO VIVO</span>` : ''}</span>` : ''}
+                <span class="linha-nome"><span>${htmlNomeComConta(info.nome, info.conta)}</span>${aoVivo ? `<span class="selo-ao-vivo" data-previa-de="${escaparHtml(identity)}">Ao vivo</span>` : ''}</span>
                 ${info.status ? `<span class="legenda-status" title="${escaparHtml(info.status)}">${escaparHtml(info.status)}</span>` : ''}
             </span>`;
         aplicarAvatar(item.querySelector('.avatar-participante'), identity, info.nome, info.avatar);
@@ -6012,7 +6101,7 @@ function atualizarListaOnline() {
     const eu = obterIdentidadeUsuario();
     const offline = (servidorAtual.membros || [])
         .filter((m) => m && m.usuario !== eu && !presencaParticipantes.has(String(m.usuario)))
-        .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' }));
+        .sort((a, b) => porNome(a.nome, b.nome));
     tituloOff.style.display = offline.length ? 'block' : 'none';
     tituloOff.textContent = `OFFLINE — ${offline.length}`;
     offline.forEach((m) => {
@@ -6021,7 +6110,7 @@ function atualizarListaOnline() {
         item.className = 'item-membro offline';
         item.innerHTML = `<span class="avatar-participante"></span><span class="info-membro"><span>${htmlNomeComConta(nome, m.conta)}</span></span>`;
         aplicarAvatar(item.querySelector('.avatar-participante'), String(m.usuario), nome, m.avatar || null);
-        { const medalhas = linhaConquistas(m.usuario); if (medalhas) item.querySelector('.info-membro').appendChild(medalhas); }
+        { const medalhas = linhaConquistas(m.usuario, { quantas: 0 }); if (medalhas) item.querySelector('.info-membro').appendChild(medalhas); }
         item.style.cursor = 'pointer';
         item.addEventListener('click', (e) => abrirMenuPessoa(e.clientX, e.clientY, String(m.usuario), nome));
         item.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenuPessoa(e.clientX, e.clientY, String(m.usuario), nome); });
@@ -6063,19 +6152,6 @@ function renderizarPendentes(sala, pedidos) {
     });
 }
 
-// ---------- Abas da coluna da direita (Membros / Vídeo / Visual) ----------
-function abrirAbaDireita(nome) {
-    ['membros', 'video', 'visual'].forEach((aba) => {
-        document.getElementById('aba-' + aba).style.display = aba === nome ? 'block' : 'none';
-    });
-    document.querySelectorAll('.aba-direita').forEach((botao) => {
-        botao.classList.toggle('ativa', botao.dataset.aba === nome);
-    });
-}
-document.querySelectorAll('.aba-direita').forEach((botao) => {
-    botao.addEventListener('click', () => abrirAbaDireita(botao.dataset.aba));
-});
-
 // ---------- Modo ampliado (cinema) ----------
 // Esconde a barra de servidores e as duas colunas pra transmissão ocupar a janela inteira.
 function alternarModoCinema(forcar) {
@@ -6100,6 +6176,7 @@ function aplicarTamanhoVideo() {
     area.dataset.tamanho = (tamanhoVideo.pct >= 100 || document.body.classList.contains('modo-cinema')) ? 'cheio' : 'parcial';
     document.querySelectorAll('#seg-tamanho button').forEach((botao) => {
         botao.classList.toggle('ativo', botao.dataset.tam === tamanhoVideo.modo);
+        botao.setAttribute('aria-pressed', String(botao.dataset.tam === tamanhoVideo.modo));
     });
     document.getElementById('linha-slider-tamanho').style.display = tamanhoVideo.modo === 'personalizado' ? 'flex' : 'none';
     document.getElementById('slider-tamanho-video').value = tamanhoVideo.pct;
@@ -6321,41 +6398,7 @@ document.getElementById('slider-fundo-desfoque').addEventListener('input', (even
 // ============================================================
 // Configurações do usuário (tela cheia, categorias na lateral)
 // ============================================================
-// Reaproveita os blocos de Vídeo, Visual e Discord que antes ficavam na coluna da direita:
-// os elementos são MOVIDOS pra cá (mesmos ids e mesmos eventos), então nada deixa de funcionar.
-(function moverSecoesParaConfig() {
-    const destino = (id) => document.getElementById(id);
-    const video = document.querySelectorAll('#aba-video > .secao-config');
-    if (video[0]) destino('cfg-painel-video').appendChild(video[0]); // tamanho na tela
-    if (video[1]) destino('cfg-painel-video').appendChild(video[1]); // qualidade do que envia
-    if (video[2]) destino('cfg-painel-discord').appendChild(video[2]); // Discord
-    // Privacidade: perfil privado e registrar jogo, prévia de links e, por último, "Seus dados" (que já está lá no HTML).
-    const dados = destino('cfg-grupo-dados');
-    if (video[4]) destino('cfg-painel-privacidade').insertBefore(video[4], dados); // Perfil e estatísticas
-    if (video[3]) destino('cfg-painel-privacidade').insertBefore(video[3], dados); // Mensagens (prévia de links)
-    // Janela flutuante ganhou aba própria: leva o conteúdo (mesmos ids) e tira a caixa que abria/fechava.
-    const grupoFlutuante = document.getElementById('grupo-flutuante');
-    if (grupoFlutuante) {
-        [...grupoFlutuante.children].filter((c) => c.tagName !== 'SUMMARY').forEach((c) => destino('cfg-painel-flutuante').appendChild(c));
-        grupoFlutuante.remove();
-    }
-    // "Sons do app" tem aba própria: leva o conteúdo (mesmos ids) e tira a caixa que abria/fechava.
-    const grupoSons = document.getElementById('grupo-sons');
-    if (grupoSons) {
-        const conteudoSons = grupoSons.querySelector(':scope > .secao-config');
-        if (conteudoSons) {
-            // Título igual ao das outras partes da aba (antes o bloco começava sem título, colado nas opções do celular).
-            const titulo = document.createElement('div');
-            titulo.className = 'cfg-grupo-titulo';
-            titulo.textContent = 'Sons do app';
-            destino('cfg-painel-som').appendChild(titulo);
-            destino('cfg-painel-som').appendChild(conteudoSons);
-        }
-        grupoSons.remove();
-    }
-    document.querySelectorAll('#aba-visual > .grupo-config, #aba-visual > .secao-config').forEach((el) => destino('cfg-painel-aparencia').appendChild(el));
-})();
-
+// As abas moram direto no index.html (#modal-config). A lista de nomes está em NOMES_SECAO_CONFIG.
 // ---------- Anotar na tela transmitida ----------
 // Caneta e seta que todo mundo da chamada vê sobre a transmissão e que somem sozinhas em alguns segundos.
 // As posições vão de 0 a 1 em relação à imagem, então batem em qualquer tamanho de janela (regras em desenho.js).
@@ -7017,7 +7060,8 @@ function renderizarNovidades(lista) {
         n.itens.forEach((it, ii) => {
             const linha = el('div', 'nov-item');
             const txt = el('div');
-            txt.append(el('b', '', it.t), el('div', 'nov-desc', it.d), el('div', 'nov-como', '📍 ' + it.c));
+            txt.append(el('b', '', it.t), el('div', 'nov-desc', it.d));
+            if (it.c) txt.append(el('div', 'nov-como', '📍 ' + it.c));
             linha.append(el('div', 'nov-icone', it.i), txt);
             if (extraVersao || ii >= VISIVEIS) { linha.classList.add('novidades-extra'); escondidas++; }
             corpo.appendChild(linha);
@@ -7096,6 +7140,26 @@ function nomeDoEfeito(id) {
     const v = vozCriadaPorId(id);
     return v ? '🎭 ' + v.nome : 'efeito';
 }
+// Botões dos efeitos (Configurações > Efeitos de voz): espelham o seletor escondido, que continua mandando.
+function desenharChipsEfeito() {
+    const sel = document.getElementById('cfg-efeito-voz');
+    const caixa = document.getElementById('chips-efeito');
+    const opcoes = [...sel.options];
+    const iguais = caixa.children.length === opcoes.length
+        && opcoes.every((o, i) => caixa.children[i].dataset.valor === o.value && caixa.children[i].textContent === o.textContent);
+    if (!iguais) {
+        caixa.replaceChildren(...opcoes.map((o) => {
+            const b = document.createElement('button');
+            b.type = 'button'; b.dataset.valor = o.value; b.textContent = o.textContent;
+            b.addEventListener('click', () => { sel.value = o.value; sel.dispatchEvent(new Event('change')); });
+            return b;
+        }));
+    }
+    for (const b of caixa.children) {
+        b.classList.toggle('ativo', b.dataset.valor === sel.value);
+        b.setAttribute('aria-pressed', String(b.dataset.valor === sel.value));
+    }
+}
 // Põe as vozes criadas no seletor de efeitos e a lista (com o botão de apagar) logo abaixo.
 function popularEfeitosCriados() {
     const sel = document.getElementById('cfg-efeito-voz');
@@ -7123,13 +7187,14 @@ function popularEfeitosCriados() {
             if (prefsAudio.efeito === v.id) { prefsAudio.efeito = 'nenhum'; atualizarFiltroRuidoAoVivo(); }
             popularEfeitosCriados();
             sel.value = prefsAudio.efeito;
+            desenharChipsEfeito();
         });
         linha.append(nome, editar, apagar);
         area.appendChild(linha);
     });
 }
 
-// ---------- Editor de efeito de voz (Configurações > Voz > Criar efeito) ----------
+// ---------- Editor de efeito de voz (Configurações > Efeitos de voz > Criar efeito) ----------
 // Montado como uma pedaleira: cada pedal é um efeito (liga/desliga) com botões de girar. Enquanto edita, só o
 // "Ouvir com meu microfone" usa o rascunho; a chamada continua com o efeito escolhido. Ao salvar, o efeito
 // entra na lista e já fica escolhido. O monitor desenha o som que sai do efeito (o que os outros ouviriam).
@@ -7383,7 +7448,7 @@ function abrirEditorEfeito(id) {
     mostrarControlesEfeito(existente ? existente.perfil : window.Ruido.perfilDoModelo('zero'), existente ? existente.painel : null);
     marcarModelo(existente ? null : 'zero');
     efeitoEmEdicao = lerControlesEfeito();
-    if (!configAberta()) abrirConfig('voz');
+    if (!configAberta()) abrirConfig('efeitos');
     irParaSecaoConfig('efeito');
     if (cadeiaTesteMic) cadeiaTesteMic.ajustar(opcoesFiltroRuido(true));
     desenharMonitorEfeito();
@@ -7401,7 +7466,7 @@ async function fecharEditorEfeito() {
         if (!r) return;
     }
     sairDoEditorEfeito();
-    irParaSecaoConfig('voz');
+    irParaSecaoConfig('efeitos');
 }
 document.getElementById('cfg-criar-voz').addEventListener('click', () => abrirEditorEfeito(null));
 document.getElementById('efeito-voltar').addEventListener('click', fecharEditorEfeito);
@@ -7442,7 +7507,7 @@ document.getElementById('efeito-salvar').addEventListener('click', () => {
     }
     editorEfeito.mexeu = false;
     sairDoEditorEfeito();
-    irParaSecaoConfig('voz');
+    irParaSecaoConfig('efeitos');
     popularEfeitosCriados();
     const sel = document.getElementById('cfg-efeito-voz');
     sel.value = id; sel.dispatchEvent(new Event('change'));
@@ -7556,7 +7621,7 @@ function capturaConfere(mediaTrack) {
 // Tira o microfone da chamada (com o filtro) e publica um novo, do zero.
 // ---------- Diagnóstico e proteção do microfone ----------
 // Guarda os últimos acontecimentos do microfone (com horário) pra descobrir por que ele "parou".
-// Configurações > Voz e áudio > "Copiar diagnóstico do microfone".
+// Configurações > Voz e microfone > "Copiar diagnóstico do microfone".
 const registroMic = [];
 function diagMic(texto) {
     const h = new Date();
@@ -7788,7 +7853,7 @@ async function aplicarMudancaDeAudio(saidaMudou, micMudou) {
 let ctxMedidor = null, fonteMedidor = null, quadroMedidor = 0, analisadorMedidor = null;
 function iniciarMedidorMicrofone(stream) {
     pararMedidorMicrofone();
-    const barras = ['cfg-medidor-barra', 'efeito-medidor-barra'].map((id) => document.getElementById(id)).filter(Boolean);
+    const barras = ['cfg-medidor-barra', 'efeitos-medidor-barra', 'efeito-medidor-barra'].map((id) => document.getElementById(id)).filter(Boolean);
     if (!barras.length) return;
     try {
         ctxMedidor = new (window.AudioContext || window.webkitAudioContext)();
@@ -7816,11 +7881,12 @@ function pararMedidorMicrofone() {
     try { if (fonteMedidor) fonteMedidor.disconnect(); } catch (e) {}
     try { if (ctxMedidor) ctxMedidor.close(); } catch (e) {}
     fonteMedidor = null; ctxMedidor = null; analisadorMedidor = null;
-    ['cfg-medidor-barra', 'efeito-medidor-barra'].forEach((id) => { const b = document.getElementById(id); if (b) b.style.width = '0'; });
+    ['cfg-medidor-barra', 'efeitos-medidor-barra', 'efeito-medidor-barra'].forEach((id) => { const b = document.getElementById(id); if (b) b.style.width = '0'; });
 }
 function atualizarBotaoTesteConfig() {
-    const b = document.getElementById('cfg-testar-mic');
-    if (b) b.textContent = microfoneTesteAtivo ? '⏹ Parar teste' : '🎧 Testar microfone';
+    for (const id of ['cfg-testar-mic', 'cfg-testar-efeito']) {
+        document.getElementById(id).textContent = microfoneTesteAtivo ? '⏹ Parar teste' : '🎧 Testar microfone';
+    }
     const o = document.getElementById('efeito-ouvir');
     if (o) { o.textContent = microfoneTesteAtivo ? '⏹ Parar de ouvir' : '🎧 Ouvir com meu microfone'; o.classList.toggle('ativo', microfoneTesteAtivo); }
 }
@@ -7872,12 +7938,15 @@ function irParaSecaoConfig(nome) {
     document.querySelectorAll('.cfg-item').forEach((b) => b.classList.toggle('ativo', b.dataset.cfg === nome));
     document.querySelectorAll('.cfg-painel').forEach((p) => p.classList.toggle('ativo', p.id === 'cfg-painel-' + nome));
     if (nome === 'voz') preencherDispositivosAudio();
+    if (nome === 'privacidade') carregarOpcaoSustos();
     if (nome === 'acesso') { abaAdmin = 'pedidos'; irParaAbaAdmin('pedidos'); carregarAcesso(false); }
-    if (nome !== 'voz' && nome !== 'efeito' && microfoneTesteAtivo) pararTesteMicrofone();
+    if (!['voz', 'efeitos', 'efeito'].includes(nome) && microfoneTesteAtivo) pararTesteMicrofone();
     if (nome !== 'efeito' && efeitoEmEdicao) sairDoEditorEfeito();
-    if (nome === 'efeito') document.querySelectorAll('.cfg-item').forEach((b) => b.classList.toggle('ativo', b.dataset.cfg === 'voz'));
+    if (nome === 'efeito') document.querySelectorAll('.cfg-item').forEach((b) => b.classList.toggle('ativo', b.dataset.cfg === 'efeitos'));
     else { try { localStorage.setItem('estrivisor_config_secao', nome); } catch (e) {} }
     marcarSecaoVista(nome);
+    const marcado = document.querySelector('.cfg-item.ativo');
+    if (marcado) marcado.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // no celular o menu é uma faixa que rola de lado
     if (nome !== 'busca') { const b = document.getElementById('cfg-busca'); if (b && b.value) b.value = ''; }
     modalConfig().querySelector('.cfg-conteudo').scrollTop = 0;
 }
@@ -7894,9 +7963,20 @@ document.querySelectorAll('.cfg-novo[data-novo]').forEach((selo) => {
 // ---------- Procurar configuração ----------
 // Procura nos títulos e nas opções de todas as seções (menos Administração) e leva direto até a opção.
 const normalizarBusca = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const NOMES_SECAO_CONFIG = { conta: 'Minha conta', privacidade: 'Privacidade', voz: 'Voz e áudio', video: 'Vídeo e transmissão', aparencia: 'Aparência', flutuante: 'Janela flutuante', som: 'Sons do app', discord: 'Discord', sobre: 'Sobre' };
+const NOMES_SECAO_CONFIG = {
+    conta: 'Minha conta', privacidade: 'Privacidade', voz: 'Voz e microfone', efeitos: 'Efeitos de voz', video: 'Transmissão',
+    flutuante: 'Janela flutuante', aparencia: 'Aparência', som: 'Avisos e sons', geral: 'Geral', sobre: 'Sobre'
+};
+// Abas que mudaram de lugar: quem tinha a antiga guardada como "última aberta" cai na certa.
+const SECAO_ANTIGA = { discord: 'geral' };
+function ultimaSecaoConfig() {
+    let u = 'conta';
+    try { u = localStorage.getItem('estrivisor_config_secao') || 'conta'; } catch (e) { /* sem armazenamento */ }
+    u = SECAO_ANTIGA[u] || u;
+    return Object.hasOwn(NOMES_SECAO_CONFIG, u) ? u : 'conta';
+}
 function textoDoAlvo(el) {
-    const b = el.matches('label') ? el.querySelector('b') : null;
+    const b = el.matches('label, summary, .cfg-linha-texto') ? el.querySelector('b') : null;
     return ((b || el).textContent || '').replace(/\s+/g, ' ').trim();
 }
 function procurarConfig(texto) {
@@ -7904,8 +7984,7 @@ function procurarConfig(texto) {
     let painel = document.getElementById('cfg-painel-busca');
     if (!q) {
         if (painel && painel.classList.contains('ativo')) {
-            let ultima = 'conta'; try { ultima = localStorage.getItem('estrivisor_config_secao') || 'conta'; } catch (e) {}
-            irParaSecaoConfig(NOMES_SECAO_CONFIG[ultima] ? ultima : 'conta');
+            irParaSecaoConfig(ultimaSecaoConfig());
         }
         return;
     }
@@ -7920,7 +7999,7 @@ function procurarConfig(texto) {
     document.querySelectorAll('.cfg-painel').forEach((p) => {
         const sec = p.id.replace('cfg-painel-', '');
         if (!NOMES_SECAO_CONFIG[sec]) return;
-        p.querySelectorAll('label, .cfg-grupo-titulo, .titulo-config, summary, .rotulo-config, .cfg-rotulo, button').forEach((alvo) => {
+        p.querySelectorAll('label, .cfg-grupo-titulo, .titulo-config, summary, .cfg-linha-texto, .rotulo-config, .cfg-rotulo, button').forEach((alvo) => {
             const t = textoDoAlvo(alvo);
             if (!t || t.length > 90 || !normalizarBusca(t).includes(q)) return;
             if (alvo.closest('[style*="display:none"], [style*="display: none"]')) return;
@@ -7948,7 +8027,7 @@ function irParaConfigAchada(sec, alvo) {
     irParaSecaoConfig(sec);
     // abre as caixas (Avançado, grupos da Aparência) que escondem a opção
     for (let d = alvo.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
-    const bloco = alvo.closest('label, .cfg-grupo, .secao-config') || alvo;
+    const bloco = alvo.closest('label, .cfg-linha, summary, .cfg-grupo, .secao-config') || alvo;
     requestAnimationFrame(() => {
         bloco.scrollIntoView({ block: 'center', behavior: 'auto' });
         bloco.classList.remove('cfg-achado'); void bloco.offsetWidth; bloco.classList.add('cfg-achado');
@@ -7972,7 +8051,7 @@ function preencherContaConfig() {
     document.getElementById('cfg-nome').textContent = nome;
     aplicarAvatar(document.getElementById('cfg-avatar'), obterIdentidadeUsuario() || '', nome, avatarUsuarioAtual || null);
     document.getElementById('cfg-conta-tipo').textContent = contaAtual ? 'Conta do Estrivisor (entrou com o Discord)' : 'Sem conta — modo local';
-    document.getElementById('cfg-sair-conta').style.display = contaAtual ? '' : 'none';
+    document.getElementById('cfg-grupo-sair').style.display = contaAtual ? '' : 'none';
     document.getElementById('cfg-grupo-dados').style.display = contaAtual ? '' : 'none';
     document.getElementById('cfg-codigo-amigo').textContent = amigosEstado.codigo || '—';
 }
@@ -7994,15 +8073,13 @@ function preencherControlesAudio() {
     document.getElementById('cfg-limiar-marca').style.left = prefsAudio.limiarPorta + '%';
     popularEfeitosCriados();
     document.getElementById('cfg-efeito-voz').value = prefsAudio.efeito;
+    desenharChipsEfeito();
 }
 
 function abrirConfig(secao) {
     preencherContaConfig();
     preencherControlesAudio();
-    let ultima = 'conta';
-    try { ultima = localStorage.getItem('estrivisor_config_secao') || 'conta'; } catch (e) {}
-    const valida = ['conta', 'privacidade', 'voz', 'video', 'aparencia', 'flutuante', 'som', 'discord', 'sobre'];
-    irParaSecaoConfig(valida.includes(secao) ? secao : (valida.includes(ultima) ? ultima : 'conta'));
+    irParaSecaoConfig(Object.hasOwn(NOMES_SECAO_CONFIG, secao || '') ? secao : ultimaSecaoConfig());
     modalConfig().style.display = 'flex';
     window.electronAPI.versaoApp().then((v) => { document.getElementById('cfg-versao').textContent = 'versão ' + v; }).catch(() => {});
 }
@@ -8050,6 +8127,7 @@ document.getElementById('cfg-apagar-conta').addEventListener('click', async () =
 
 // ---------- Eventos dos controles de voz ----------
 document.getElementById('cfg-testar-mic').addEventListener('click', alternarTesteMicrofone);
+document.getElementById('cfg-testar-efeito').addEventListener('click', alternarTesteMicrofone);
 document.getElementById('cfg-select-entrada').addEventListener('change', async (e) => {
     prefsAudio.microfoneId = e.target.value; salvarPreferenciasAudio();
     if (microfoneTesteAtivo) { pararTesteMicrofone(); await alternarTesteMicrofone(); }
@@ -9653,9 +9731,8 @@ document.getElementById('check-receber-sustos').addEventListener('change', async
     try { await api('POST', '/conta/sustos', { receber }); mostrarNotificacao(receber ? 'Você volta a receber mensagens de susto.' : 'Você não recebe mais mensagens de susto.', 'info'); }
     catch (err) { e.target.checked = !receber; mostrarNotificacao('Não consegui mudar: ' + err.message); }
 });
-document.querySelector('.cfg-item[data-cfg="privacidade"]').addEventListener('click', carregarOpcaoSustos);
 
-// ---------- Iniciar com o Windows (Configurações > Sobre) ----------
+// ---------- Iniciar com o Windows (Configurações > Geral) ----------
 async function mostrarInicioWindows() {
     const api = window.electronAPI;
     const grupo = document.getElementById('grupo-inicio-windows');

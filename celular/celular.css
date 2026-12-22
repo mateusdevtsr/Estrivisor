@@ -81,7 +81,7 @@ body.celular .tela-login { padding: 10px; box-sizing: border-box; }
 /* ---------- Configurações: lista de seções vira uma faixa rolável no topo ---------- */
 body.celular .tela-config { flex-direction: column; top: var(--topo-seguro); }
 body.celular .cfg-nav { width: auto; flex-direction: row; align-items: center; gap: 6px; padding: 10px 56px 10px 10px; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid var(--borda); flex-shrink: 0; }
-body.celular .cfg-nav-titulo, body.celular .cfg-nav-sep { display: none; }
+body.celular .cfg-nav-grupo, body.celular .cfg-nav-sep { display: none; }
 body.celular .cfg-busca { width: 170px; flex-shrink: 0; margin: 0; }
 body.celular .cfg-nav { scrollbar-width: none; }
 body.celular .cfg-nav::-webkit-scrollbar { display: none; }
@@ -90,7 +90,8 @@ body.celular .cfg-conteudo { padding: 18px 14px calc(60px + var(--baixo-seguro))
 body.celular .cfg-painel, body.celular .cfg-painel-largo { max-width: none; }
 /* Coisas que só existem no PC */
 body.celular .cfg-item[data-cfg="flutuante"],
-body.celular .cfg-item[data-cfg="discord"],
+body.celular #cfg-grupo-discord,
+body.celular #cfg-linha-atalho,
 body.celular #grupo-layouts { display: none !important; }
 body.celular .efeito-barra { position: static; }
 body.celular .efeito-barra button { padding: 8px 10px; font-size: 13px; }
