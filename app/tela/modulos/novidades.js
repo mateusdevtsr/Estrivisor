@@ -11,6 +11,21 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.17.0', titulo: 'Medalhas novas',
+      itens: [
+        { i: '🏅', t: 'Medalhas com desenho e nível', d: 'Cada medalha ganhou um desenho só dela, e a maioria tem bronze, prata e ouro. O que você já tinha conquistado continua valendo.', c: 'Clique no seu nome > Ver o meu perfil' },
+        { i: '👻', t: 'Medalhas secretas', d: 'São 16. Ninguém vai contar como ganha.' },
+        { i: '🖼️', t: 'Molduras na foto', d: 'Algumas medalhas liberam uma moldura, que aparece pra todo mundo na lista de membros.', c: 'Seu perfil > Ver todas as medalhas > Molduras' },
+        { i: '😎', t: 'Emotes do Estrivisor', d: 'Medalha de bronze ou prata libera o emote pra reagir. Com ouro dá pra mandar ele grande no chat.' },
+        { i: '👤', t: 'Perfil de cara nova', d: 'Escolha 5 medalhas pra deixar na vitrine e veja quais estão quase saindo.' },
+        { i: '🏛️', t: 'Pioneiros', d: 'Quem está aqui desde o começo ganha uma medalha com número. Essa não volta mais.' },
+        { i: '🏆', t: 'Destaques da semana', d: 'Quem mais falou, transmitiu e reagiu, começando do zero toda segunda. Tem também a meta de horas da turma no mês.', c: 'Troféu em cima da lista de membros' },
+        { i: '🎄', t: 'Medalha de Natal', d: 'Entre em call com alguém no dia 24 ou 25 e ela é sua. Depois disso, só ano que vem.' },
+        { i: '🌈', t: 'Seu nome do seu jeito', d: 'Escolha uma medalha pra ficar do lado do nome. Quem tem ouro também ganha cor.', c: 'Seu perfil > Ver todas as medalhas > Nome' },
+        { i: '🔧', t: 'Contagem mais justa', d: 'Ficar sozinho na sala não conta mais pras medalhas de chamada, e quem está em dois servidores não perde mais a sequência da Maratonista.' },
+      ]
+    },
+    {
       versao: '3.16.8', titulo: 'Tela principal e configurações',
       itens: [
         { i: '💬', t: 'O app já abre no chat', d: 'Acabou aquela tela vazia pedindo pra escolher um canal. Agora, no PC, ele abre no último chat que você usou.' },

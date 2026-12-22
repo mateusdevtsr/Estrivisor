@@ -878,14 +878,21 @@ let seletorReacaoAberto = null;
 function fecharSeletorReacao() {
     if (seletorReacaoAberto) { seletorReacaoAberto.remove(); seletorReacaoAberto = null; }
 }
-function abrirSeletorReacao(botao, aoEscolher) {
+function abrirSeletorReacao(botao, aoEscolher, soEmotes = null) {
     fecharSeletorReacao();
     const caixa = document.createElement('div');
     caixa.className = 'seletor-reacao';
-    window.Social.EMOJIS_REACAO.forEach((emoji) => {
+    if (!soEmotes) window.Social.EMOJIS_REACAO.forEach((emoji) => {
         const b = document.createElement('button');
         b.textContent = emoji;
         b.addEventListener('click', () => { fecharSeletorReacao(); aoEscolher(emoji); });
+        caixa.appendChild(b);
+    });
+    // Os seus emotes de medalha, embaixo dos emojis de sempre.
+    const meus = soEmotes || (minhasMedalhas ? minhasMedalhas.emotes.filter((e) => e.nivel > 0) : []);
+    meus.forEach((e, i) => {
+        const b = document.createElement('button'); b.className = 'com-emote' + (i === 0 ? ' primeiro' : ''); b.title = e.titulo; if (e.nivel >= 2) b.classList.add('vivo'); b.appendChild(elementoEmote(e.id, 24));
+        b.addEventListener('click', () => { fecharSeletorReacao(); aoEscolher(window.Medalhas.codigoEmote(e.id)); });
         caixa.appendChild(b);
     });
     document.body.appendChild(caixa);
@@ -1117,6 +1124,18 @@ function criarChat({ container, input, aoSemAcesso }) {
         return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
     }
 
+    // "Fulano ganhou tal medalha": uma linha discreta, com o desenho.
+    function linhaDeMedalha(el, m, hora) {
+        el.className = 'mensagem-chat linha-medalha';
+        el.replaceChildren();
+        const s = document.createElement('span'); s.className = 'medalha'; s.innerHTML = window.Medalhas.medalha(String(m.medalha.id || ''), m.medalha.nivel, 34) || '🏅';
+        const t = document.createElement('span'); t.className = 'texto-medalha'; t.textContent = String(m.texto || '').replace(/^🏅\s*/, '').slice(0, 200);
+        const h = document.createElement('span'); h.className = 'hora-mensagem'; h.textContent = hora;
+        el.append(s, t, h);
+        if (cfg && cfg.podeModerar()) { const b = document.createElement('button'); b.className = 'tirar-medalha'; b.textContent = '✕'; b.title = 'Apagar este aviso'; b.addEventListener('click', () => apagar(m)); el.appendChild(b); }
+        return el;
+    }
+
     function elementoMensagem(m, anterior) {
         const agrupada = anterior && anterior.usuario === m.usuario && mesmoDia(anterior.ts, m.ts) && m.ts - anterior.ts < 5 * 60 * 1000;
         const el = document.createElement('div');
@@ -1130,11 +1149,17 @@ function criarChat({ container, input, aoSemAcesso }) {
                 <div class="cabecalho-mensagem"><span class="autor-mensagem"></span><span class="hora-mensagem">${hora}</span></div>
                 <div class="texto-mensagem"></div>
             </div>`;
+        if (m.medalha && typeof m.medalha === 'object') return linhaDeMedalha(el, m, hora);
         el.querySelector('.autor-mensagem').textContent = String(m.nome || '?').slice(0, 40) + (ehEu ? ' (você)' : '');
         const textoEl = el.querySelector('.texto-mensagem');
-        preencherTextoComLinks(textoEl, String(m.texto || '').slice(0, 2000));
+        const emoteSozinho = window.Medalhas.emoteDoCodigo(m.texto);
+        if (emoteSozinho) textoEl.replaceChildren(elementoEmote(emoteSozinho, 96));
+        else preencherTextoComLinks(textoEl, String(m.texto || '').slice(0, 2000));
+        el.querySelector('.autor-mensagem').after(selosDoNome(m.usuario, 18));
+        pintarNome(el.querySelector('.autor-mensagem'), corDoNome(m.usuario));
         if (m.editadoEm) { const ed = document.createElement('span'); ed.className = 'editada'; ed.textContent = '(editada)'; textoEl.appendChild(ed); }
         aplicarAvatar(el.querySelector('.avatar-mensagem'), m.usuario, m.nome || '?', urlAvatarSegura(m.avatar));
+        if (!agrupada) aplicarMoldura(el.querySelector('.avatar-mensagem'), molduraDe(m.usuario));
         const corpoEl = el.querySelector('.corpo-mensagem');
         if (!m.texto) textoEl.style.display = 'none';
         if (m.imagem || m.imagemRemovida) anexarImagemDaMensagem(corpoEl, m, cfg && cfg.caminho);
@@ -1146,7 +1171,12 @@ function criarChat({ container, input, aoSemAcesso }) {
             chip.className = 'reacao-chip' + (r.minha ? ' minha' : '');
             chip.title = r.minha ? 'Tirar a sua reação' : 'Reagir também';
             chip.innerHTML = '<span class="emo"></span><span class="qtd"></span>';
-            chip.querySelector('.emo').textContent = r.emoji;
+            const emoteReacao = window.Medalhas.emoteDoCodigo(r.emoji);
+            if (emoteReacao) {
+                chip.querySelector('.emo').replaceChildren(elementoEmote(emoteReacao, 20));
+                // prêmio da prata: o emote aparece se mexendo
+                chip.classList.toggle('vivo', (r.quem || []).some((u) => ((visuaisMembros.get(String(u)) || {}).vivos || []).includes(emoteReacao)));
+            } else chip.querySelector('.emo').textContent = r.emoji;
             chip.querySelector('.qtd').textContent = String(r.qtd);
             chip.addEventListener('click', () => reagir(m, r.emoji));
             barraReacoes.appendChild(chip);
@@ -1372,6 +1402,20 @@ function criarChat({ container, input, aoSemAcesso }) {
             mostrarNotificacao('A mensagem não foi enviada: ' + (err && err.message ? err.message : 'erro desconhecido'));
         } finally { enviando = false; }
     }
+    // Emotes grandes (prêmio do ouro): botão ao lado do campo, só para quem já ganhou algum.
+    const botaoEmote = document.createElement('button');
+    botaoEmote.type = 'button'; botaoEmote.className = 'btn-anexar-imagem btn-emote'; botaoEmote.title = 'Mandar um emote'; botaoEmote.setAttribute('aria-label', 'Mandar um emote'); botaoEmote.hidden = true;
+    input.after(botaoEmote);
+    document.addEventListener('estrivisor-medalhas', () => {
+        const meus = emotesDoChat(); botaoEmote.hidden = !meus.length;
+        if (meus.length) botaoEmote.replaceChildren(elementoEmote(meus[0].id, 24));
+    });
+    botaoEmote.addEventListener('click', (ev) => { ev.stopPropagation(); abrirSeletorReacao(botaoEmote, async (codigo) => {
+        if (!ativo || !cfg) return;
+        const meu = token;
+        try { const d = await api('POST', cfg.caminho, { texto: codigo, nome: obterNomeUsuario() }); if (meu === token) anexar([d.mensagem], true); }
+        catch (err) { mostrarNotificacao('O emote não foi enviado: ' + err.message); }
+    }, emotesDoChat()); });
     const ajustarAltura = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
     input.addEventListener('input', ajustarAltura);
     input.addEventListener('keydown', (e) => {
@@ -1421,7 +1465,9 @@ function criarChat({ container, input, aoSemAcesso }) {
         limparAnexo();
         cfg = null; msgs = [];
     }
-    return { abrir, fechar, marcarVisto, ativo: () => ativo };
+    // Molduras e cores chegaram (ou mudaram) depois das mensagens: desenha de novo no mesmo lugar.
+    function redesenhar() { if (!ativo || !carregou || !msgs.length) return; const fundo = noFundo(); const topo = container.scrollTop; desenharTudo(); if (fundo) descerAoFim(); else container.scrollTop = topo; }
+    return { abrir, fechar, marcarVisto, redesenhar, ativo: () => ativo };
 }
 
 let canalTextoAtual = null;
@@ -3187,6 +3233,7 @@ async function tocarSomNaChamada(tipo) {
     const trackBruta = destino.stream.getAudioTracks()[0];
     try {
         await sala.localParticipant.publishTrack(trackBruta, { name: 'soundboard' });
+        avisarSomTocado();
     } catch (err) {
         ctx.close();
         return mostrarNotificacao('Não consegui tocar o som: ' + err.message);
@@ -3260,6 +3307,8 @@ function bytesDoSom(som) {
 
 // Decodifica o arquivo e toca de duas formas ao mesmo tempo: numa faixa publicada na sala (todo mundo ouve)
 // e no seu próprio alto-falante (a faixa publicada não volta pra você).
+// Conta para a medalha "DJ da call" (o som vai direto entre os apps, o servidor não vê).
+function avisarSomTocado() { if (temVisuais && servidorAtual.id && !(canalVozAtual && canalVozAtual.chamada)) api('POST', `/servidores/${servidorAtual.id}/tocou-som`, {}).catch(() => {}); }
 async function tocarSomDoServidor(som) {
     if (!vozConectada()) return mostrarNotificacao('Entre num canal de voz primeiro.');
     if (tocandoSomServidor) return;
@@ -3279,6 +3328,7 @@ async function tocarSomDoServidor(som) {
         fonte.connect(local); local.connect(ctx.destination);
         faixa = destino.stream.getAudioTracks()[0];
         await sala.localParticipant.publishTrack(faixa, { name: 'soundboard' });
+        avisarSomTocado();
         fonte.start();
         await new Promise((r) => setTimeout(r, (Math.min(buffer.duration, window.SomBoard.MAX_SEGUNDOS + 0.5) + 0.3) * 1000));
     } catch (err) {
@@ -4442,7 +4492,7 @@ async function avisarDm(usuario, seq) {
     } catch (e) { /* sem o texto, avisa só quem mandou */ }
     const nome = (msg && msg.nome) || (amigo && amigo.nome) || 'Alguém';
     const avatar = (msg && msg.avatar) || (amigo && amigo.avatar) || null;
-    const texto = !prefsAvisoDm.texto || !msg ? 'Mandou uma mensagem' : (msg.texto ? String(msg.texto).replace(/\s+/g, ' ').trim() : (msg.imagem ? '📷 Mandou uma imagem' : 'Mandou uma mensagem'));
+    const texto = !prefsAvisoDm.texto || !msg ? 'Mandou uma mensagem' : (msg.texto ? textoSemCodigo(String(msg.texto).replace(/\s+/g, ' ').trim()) : (msg.imagem ? '📷 Mandou uma imagem' : 'Mandou uma mensagem'));
     mostrarCartaoDm(usuario, nome, avatar, texto);
     avisarFlutuante('💬 ' + nome + ' mandou mensagem');
     if (window.electronAPI && typeof window.electronAPI.avisarDm === 'function') window.electronAPI.avisarDm({ usuario, nome, texto: texto.slice(0, 140) }).catch(() => {});
@@ -4911,6 +4961,7 @@ function renderizarPalcoLigacao() {
         const av = document.createElement('span');
         av.className = 'avatar-participante';
         aplicarAvatar(av, identidade, nome, avatar);
+        aplicarMoldura(av, molduraDe(identidade));
         caixa.appendChild(av);
         if (mudo) { const m = document.createElement('span'); m.className = 'palco-mudo'; m.title = 'Microfone desligado'; m.textContent = '🔇'; caixa.appendChild(m); }
         const n = document.createElement('span'); n.className = 'palco-nome'; n.textContent = nome; caixa.appendChild(n);
@@ -4975,6 +5026,7 @@ function renderizarFesta() {
         const av = document.createElement('span');
         av.className = 'avatar-participante';
         aplicarAvatar(av, p.identity, p.name || p.identity, avatarDoParticipante(p, ehVoce ? avatarUsuarioAtual : null));
+        aplicarMoldura(av, molduraDe(p.identity));
         const n = document.createElement('span');
         n.className = 'nome-festa';
         n.textContent = nome;
@@ -5036,7 +5088,7 @@ let mensagemFlutuante = null; // última mensagem nova do chat (só aparece se a
 let avisoFlutuante = null;    // { id, texto } de quem entrou/saiu; some sozinho em 5 s
 let contadorAviso = 0, timerAvisoFlutuante = null;
 function registrarMensagemFlutuante(m) {
-    mensagemFlutuante = { autor: String(m.nome || '?').slice(0, 30), texto: String(m.texto || (m.imagem ? '🖼️ imagem' : '')).slice(0, 90) };
+    mensagemFlutuante = { autor: String(m.nome || '?').slice(0, 30), texto: textoSemCodigo(String(m.texto || (m.imagem ? '🖼️ imagem' : ''))).slice(0, 90) };
     enviarEstadoFlutuante();
 }
 let entradaNaVozEm = 0;
@@ -5134,10 +5186,21 @@ function enviarEstadoFlutuante() {
     });
 })();
 
+// Todo mundo do servidor na mesma sala: o 🔊 do canal vira a casinha.
+function marcarSalaCheia(canal) {
+    const icone = document.querySelector(`#sub-membros-${CSS.escape(canal.id)}`)?.previousElementSibling?.querySelector('.icone-canal');
+    if (!icone) return;
+    const membros = servidorAtual.membros || [];
+    const cheia = temVisuais && membros.length >= 3 && membros.every((m) => (presencaParticipantes.get(String(m.usuario)) || {}).canalVoz === canal.id);
+    if (icone.classList.contains('sala-cheia') === cheia) return;
+    icone.classList.toggle('sala-cheia', cheia);
+    if (cheia) { icone.innerHTML = window.Medalhas.medalha('casacheia', 3, 26); icone.title = 'Casa cheia: está todo mundo aqui!'; } else { icone.textContent = '🔊'; icone.title = ''; }
+}
 function atualizarSubMembrosVoz() {
     servidorAtual.canais.filter((c) => c.tipo === 'voz').forEach((canal) => {
         const sub = document.getElementById('sub-membros-' + canal.id);
         if (!sub) return;
+        marcarSalaCheia(canal);
         const aoVivo = vozConectada() && canalVozAtual && canalVozAtual.id === canal.id;
         if (!aoVivo) { // só remonta quando algo mudou (a presença chega a cada 10 s, quase sempre igual)
             const assinatura = JSON.stringify([obterIdentidadeUsuario(), [...presencaParticipantes].filter(([, i]) => i.canalVoz === canal.id)]);
@@ -5208,7 +5271,8 @@ function dadosDePerfilParaPing() {
     const tela = transmitindoAgora && vozConectada();
     let jogo;
     if (tela && registrarJogos && fonteTransmitida && !/^screen:/.test(fonteTransmitida.id)) jogo = limparTituloJanela(fonteTransmitida.nome) || undefined;
-    return { transmitindo: tela, jogo, perfilPrivado };
+    // "mudo" e "cinema" só servem para as medalhas (o servidor não tem como saber sozinho).
+    return { transmitindo: tela, jogo, perfilPrivado, mudo: vozConectada() ? !microfoneAtivo : undefined, cinema: Boolean(cinema) && vozConectada() ? true : undefined };
 }
 
 function elemento(tag, classe, conteudo) {
@@ -5228,13 +5292,7 @@ function desenharPerfil(d) {
     document.getElementById('perfil-status').style.display = d.perfil.meu ? '' : 'none';
     const corpo = document.getElementById('perfil-corpo');
     corpo.innerHTML = '';
-    const n = d.numeros;
-    const grade = elemento('div', 'perfil-grade');
-    [['🎙️ Em chamada', P.formatarDuracao(n.voz)], ['📺 Transmitindo', P.formatarDuracao(n.tela)], ['💬 Mensagens', String(n.msgs)],
-        ['😂 Reações dadas', String(n.reacoes)], ['🏃 Maior chamada', P.formatarDuracao(n.maiorSessao)], ['🔥 Dias seguidos', `${n.sequenciaAtual} (recorde ${n.maiorSequencia})`]].forEach(([rotulo, valor]) => {
-        const c = elemento('div', 'perfil-num'); c.appendChild(elemento('b', '', valor)); c.appendChild(elemento('span', '', rotulo)); grade.appendChild(c);
-    });
-    corpo.appendChild(grade);
+    if (d.novo) desenharPerfilNovo(d, corpo); else desenharNumerosAntigos(d, corpo);
     const lista = (titulo, itens, vazio) => {
         corpo.appendChild(elemento('div', 'perfil-sec', titulo));
         if (!itens.length) { corpo.appendChild(elemento('div', 'perfil-vazio', vazio)); return; }
@@ -5242,6 +5300,22 @@ function desenharPerfil(d) {
     };
     lista('MAIS TEMPO EM CHAMADA COM', d.topParceiros, 'Ainda sem dados.');
     lista('JOGOS MAIS TRANSMITIDOS', d.topJogos, d.perfil.meu ? 'Nada ainda. Para registrar, ligue em Configurações > Privacidade > Seu perfil.' : 'Nada registrado.');
+    if (!d.novo) desenharConquistasAntigas(d, corpo);
+}
+// Perfil como era antes das medalhas com níveis (servidor que ainda não foi atualizado).
+function desenharNumerosAntigos(d, corpo) {
+    const P = window.Perfil; const n = d.numeros;
+    document.querySelector('#tela-perfil .cartao-login').classList.remove('perfil-fundador');
+    pintarNome(document.getElementById('perfil-nome'), ''); document.getElementById('perfil-titulo').textContent = ''; document.getElementById('perfil-medalhao').innerHTML = '';
+    const grade = elemento('div', 'perfil-grade');
+    [['🎙️ Em chamada', P.formatarDuracao(n.voz)], ['📺 Transmitindo', P.formatarDuracao(n.tela)], ['💬 Mensagens', String(n.msgs)],
+        ['😂 Reações dadas', String(n.reacoes)], ['🏃 Maior chamada', P.formatarDuracao(n.maiorSessao)], ['🔥 Dias seguidos', `${n.sequenciaAtual} (recorde ${n.maiorSequencia})`]].forEach(([rotulo, valor]) => {
+        const c = elemento('div', 'perfil-num'); c.appendChild(elemento('b', '', valor)); c.appendChild(elemento('span', '', rotulo)); grade.appendChild(c);
+    });
+    corpo.appendChild(grade);
+}
+function desenharConquistasAntigas(d, corpo) {
+    const P = window.Perfil;
     const ganhas = d.conquistas.filter((c) => c.ganha).length;
     corpo.appendChild(elemento('div', 'perfil-sec', `CONQUISTAS — ${ganhas} de ${d.conquistas.length}`));
     const gc = elemento('div', 'conquistas-grade');
@@ -5260,6 +5334,399 @@ function desenharPerfil(d) {
     });
     corpo.appendChild(gc);
 }
+// ============================================================
+// Medalhas: desenhos em modulos/medalhas.js, regras no servidor. Aqui: moldura na foto, vitrine, tela com
+// todas, aviso ao ganhar e emotes. Com um servidor antigo (sem "id" nas medalhas) tudo continua como era.
+// ============================================================
+{ // os degradês dos desenhos ficam uma vez só na página (display:none quebraria as cores)
+    const d = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    d.setAttribute('width', '0'); d.setAttribute('height', '0'); d.setAttribute('aria-hidden', 'true'); d.style.position = 'absolute';
+    d.innerHTML = window.Medalhas.defs;
+    document.body.prepend(d);
+}
+// Coloca (ou tira) a moldura em volta de uma foto já desenhada por aplicarAvatar.
+function aplicarMoldura(el, id) {
+    if (!el) return;
+    const antiga = el.querySelector(':scope > .moldura-foto'); if (antiga) antiga.remove();
+    const svg = window.Medalhas.moldura(id);
+    el.classList.toggle('com-moldura', Boolean(svg));
+    if (svg) el.insertAdjacentHTML('beforeend', svg);
+}
+// Cor do nome: classe "nome-cor-..." (fundador, cristal, champanhe). Cor desconhecida não faz nada.
+const CORES_DE_NOME = ['fundador', 'cristal', 'champanhe'];
+function pintarNome(el, cor) { if (el) CORES_DE_NOME.forEach((c) => el.classList.toggle('nome-cor-' + c, c === cor)); }
+const corDoNome = (usuario) => (visuaisMembros.get(String(usuario)) || {}).cor || '';
+const molduraDe = (usuario) => (visuaisMembros.get(String(usuario)) || {}).moldura || '';
+const ehFundadorDoApp = (usuario) => (cargosMembros.get(String(usuario)) || []).includes('fundador');
+// Selos ao lado do nome: Fundador e Pioneiro.
+function selosDoNome(usuario, t = 20) {
+    const v = visuaisMembros.get(String(usuario));
+    const saida = document.createDocumentFragment();
+    const por = (id, dica, nivel = 0) => { const s = document.createElement('span'); s.className = 'selo-nome'; s.title = dica; s.innerHTML = window.Medalhas.medalha(id, nivel, nivel || /^[st]_/.test(id) ? t + 6 : t); saida.appendChild(s); };
+    if (temVisuais && ehFundadorDoApp(usuario)) por('fundador', CARGOS.fundador.dica);
+    if (v && v.pioneiro) por('pioneiro', `Pioneiro nº ${v.pioneiro}: está aqui desde os primórdios.`);
+    if (v && v.destaque) por(v.destaque, tituloDaMedalha(usuario, v.destaque), v.destaqueNivel);
+    return saida;
+}
+const tituloDaMedalha = (usuario, id) => ((conquistasMembros.get(String(usuario)) || []).find((c) => c.id === id) || {}).titulo || '';
+const nivelPorExtenso = (c) => (c.temporada ? 'temporada' : '') ||  (c.secreta ? 'secreta' : c.unico || c.niveis === 1 ? '' : (window.Medalhas.NIVEIS[c.nivel] || '').toLowerCase());
+function raridade(id) {
+    const n = quantosTem[id]; const total = (servidorAtual.membros || []).length;
+    if (!n || !total) return '';
+    return n === 1 ? 'Só 1 pessoa do servidor tem' : `${n} de ${total} pessoas do servidor têm`;
+}
+function elementoMedalha(id, nivel, t, opcoes) {
+    const s = document.createElement('span'); s.className = 'medalha'; s.innerHTML = window.Medalhas.medalha(id, nivel, t, opcoes);
+    return s;
+}
+
+let perfilAberto = null;      // perfil validado que está na tela (para a tela de medalhas)
+function desenharPerfilNovo(d, corpo) {
+    perfilAberto = d;
+    const cartao = document.querySelector('#tela-perfil .cartao-login');
+    cartao.classList.toggle('perfil-fundador', d.fundador);
+    document.getElementById('perfil-desde').textContent = 'No Estrivisor desde ' + new Date(d.perfil.desde).toLocaleDateString('pt-BR') + (d.perfil.meu && d.perfil.privado ? ' · perfil privado' : '');
+    aplicarMoldura(document.getElementById('perfil-avatar'), d.moldura);
+    pintarNome(document.getElementById('perfil-nome'), d.cor);
+    const titulo = document.getElementById('perfil-titulo');
+    titulo.textContent = d.fundador ? 'Fundador do Estrivisor' : d.pioneiro ? `Pioneiro nº ${d.pioneiro}` : '';
+    titulo.className = 'perfil-titulo' + (d.fundador ? ' fundador' : d.pioneiro ? ' pioneiro' : '');
+    const grande = document.getElementById('perfil-medalhao');
+    grande.innerHTML = d.fundador ? window.Medalhas.medalha('fundador', 0, 116) : d.pioneiro ? window.Medalhas.medalha('pioneiro', 0, 84, { numero: d.pioneiro }) : '';
+
+    const todas = medalhasGanhas(d);
+    const topo = elemento('div', 'medalhas-cab');
+    topo.appendChild(elemento('b', '', 'Vitrine'));
+    if (d.perfil.meu && todas.length) { const b = elemento('button', '', 'Escolher'); b.type = 'button'; b.addEventListener('click', escolherVitrine); topo.appendChild(b); }
+    corpo.appendChild(topo);
+    const vit = elemento('div', 'vitrine');
+    // As escolhidas; faltou, completa com as melhores.
+    const escolhidas = d.vitrine.map((id) => todas.find((c) => c.id === id)).filter(Boolean);
+    const mostrar = [...escolhidas, ...(escolhidas.length ? [] : todas)].slice(0, 5);
+    if (!mostrar.length) vit.appendChild(elemento('div', 'perfil-vazio', 'Nenhuma medalha ainda.'));
+    mostrar.forEach((c) => vit.appendChild(cartaoMedalha(c, 64)));
+    corpo.appendChild(vit);
+
+    const n = d.numeros; const P = window.Perfil;
+    const grade = elemento('div', 'perfil-grade');
+    [['Em chamada', P.formatarDuracao(n.voz)], ['Transmitindo', P.formatarDuracao(n.tela)], ['Mensagens', n.msgs.toLocaleString('pt-BR')],
+        ['Reações dadas', n.reacoes.toLocaleString('pt-BR')], ['Maior chamada', P.formatarDuracao(n.maiorSessao)], ['Dias seguidos', `${n.sequenciaAtual} (recorde ${n.maiorSequencia})`]].forEach(([rotulo, valor]) => {
+        const c = elemento('div', 'perfil-num'); c.appendChild(elemento('b', '', valor)); c.appendChild(elemento('span', '', rotulo)); grade.appendChild(c);
+    });
+    corpo.appendChild(grade);
+
+    if (d.perfil.meu) {
+        const perto = window.Medalhas.quaseLa(d.conquistas);
+        if (perto.length) {
+            const cab = elemento('div', 'medalhas-cab'); cab.appendChild(elemento('b', '', 'Quase lá')); corpo.appendChild(cab);
+            perto.forEach((c) => corpo.appendChild(linhaProgresso(c)));
+        }
+    }
+    const b = elemento('button', 'ver-medalhas', `Ver todas as medalhas (${todas.length})`); b.type = 'button';
+    b.addEventListener('click', () => abrirMedalhas('todas'));
+    corpo.appendChild(b);
+}
+// Tudo que a pessoa ganhou, das melhores para as mais simples (as mais raras do servidor primeiro no empate).
+function medalhasGanhas(d) {
+    const peso = (c) => (c.id === 'pioneiro' ? 9 : c.secreta || c.temporada ? 2.5 : c.id === 'novato' ? 0 : c.id === 'amanhecer' ? 2 : c.nivel);
+    return [
+        ...(d.pioneiro ? [{ id: 'pioneiro', titulo: 'Pioneiro', desc: 'Está aqui desde os primórdios.', numero: d.pioneiro }] : []),
+        ...d.conquistas.filter((c) => c.ganha), ...d.secretas.map((s) => ({ ...s, secreta: true })),
+        ...d.temporada.filter((t) => t.vezes.length).map((t) => ({ ...t, temporada: true })),
+    ].sort((a, b) => peso(b) - peso(a) || (quantosTem[a.id] || 99) - (quantosTem[b.id] || 99));
+}
+function cartaoMedalha(c, t) {
+    const el = elemento('div', 'cartao-medalha' + (c.falta ? ' falta' : ''));
+    el.appendChild(elementoMedalha(c.id, c.falta ? (c.temporada ? -1 : 0) : c.nivel, t, { numero: c.numero }));
+    el.appendChild(elemento('b', '', c.titulo));
+    const nivel = c.id === 'pioneiro' ? 'Nº ' + c.numero : c.temporada ? (c.falta ? c.quando : window.Perfil.vezesPorExtenso(c.vezes)) : c.secreta ? 'Secreta' : c.niveis === 1 || c.falta ? '' : window.Medalhas.NIVEIS[c.nivel];
+    if (nivel) { const s = elemento('span', 'nivel n' + (c.nivel || 0), nivel); el.appendChild(s); }
+    el.title = [c.titulo, c.falta ? 'Falta: ' + c.desc : c.desc || (c.secreta ? 'Só quem ganhou sabe como.' : ''), !c.falta && c.proxima ? 'Próximo nível: ' + c.proxima : '', c.id === 'pioneiro' ? '' : raridade(c.id)].filter(Boolean).join('\n');
+    return el;
+}
+function linhaProgresso(c) {
+    const fmt = (v) => (c.unidade === 'tempo' ? window.Perfil.formatarDuracao(v) : v.toLocaleString('pt-BR'));
+    const l = elemento('div', 'quase-la');
+    l.appendChild(elementoMedalha(c.id, c.nivel + 1, 44));
+    const t = elemento('div', 'quase-la-texto');
+    const cab = elemento('div', 'quase-la-cab');
+    cab.appendChild(elemento('b', '', c.titulo + (c.niveis > 1 ? ' ' + window.Medalhas.NIVEIS[c.nivel + 1].toLowerCase() : '')));
+    cab.appendChild(elemento('span', '', `${fmt(c.valor)} de ${fmt(c.meta)}`));
+    const barra = elemento('div', 'barra'); const i = document.createElement('i'); i.style.width = Math.min(100, Math.round(c.valor / c.meta * 100)) + '%'; barra.appendChild(i);
+    t.append(cab, barra); l.appendChild(t);
+    return l;
+}
+
+// ---- Tela "Medalhas": todas, molduras e emotes ----
+let abaMedalhas = 'todas';
+let minhasMedalhas = null;    // molduras, emotes e escolhas (só as suas)
+async function carregarMinhasMedalhas() {
+    try {
+        const d = await api('GET', '/conta/medalhas');
+        const t = (v, m) => String(v || '').slice(0, m);
+        const lista = (v) => (Array.isArray(v) ? v : []).slice(0, 30);
+        minhasMedalhas = {
+            molduras: lista(d.molduras).map((m) => ({ id: t(m.id, 20), titulo: t(m.titulo, 40), como: t(m.como, 80), tem: m.tem === true })),
+            emotes: lista(d.emotes).map((e) => ({ id: t(e.id, 12), titulo: t(e.titulo, 40), de: t(e.de, 40), nivel: Math.min(3, Number(e.nivel) || 0) })),
+            cores: lista(d.cores).map((c) => ({ id: t(c.id, 12), titulo: t(c.titulo, 40), como: t(c.como, 80), tem: c.tem === true })), cor: t(d.cor, 12), destaque: t(d.destaque, 20),
+            moldura: t(d.moldura, 20), vitrine: lista(d.vitrine).map((v) => t(v, 20)),
+        };
+    } catch (e) { if (e.status === 404) minhasMedalhas = null; /* servidor antigo ou sem internet */ }
+    document.dispatchEvent(new Event('estrivisor-medalhas'));
+    return minhasMedalhas;
+}
+const GRUPOS_MEDALHAS = [['voz', 'Voz'], ['tela', 'Tela e jogos'], ['chat', 'Chat'], ['turma', 'Turma e fidelidade']];
+function abrirMedalhas(aba) {
+    if (!perfilAberto) return;
+    abaMedalhas = aba;
+    document.getElementById('tela-medalhas').style.display = 'flex';
+    desenharTelaMedalhas();
+    document.getElementById('medalhas-fechar').focus({ preventScroll: true });
+}
+function fecharMedalhas() { document.getElementById('tela-medalhas').style.display = 'none'; }
+function desenharTelaMedalhas() {
+    const d = perfilAberto; const corpo = document.getElementById('medalhas-corpo'); corpo.replaceChildren();
+    const ganhas = medalhasGanhas(d);
+    document.getElementById('medalhas-titulo').textContent = d.perfil.meu ? 'Suas medalhas' : `Medalhas de ${d.perfil.nome}`;
+    const cont = (n) => ganhas.filter((c) => c.niveis > 1 && c.nivel === n).length;
+    const partes = [[3, 'ouro'], [2, 'prata'], [1, 'bronze']].filter(([n]) => cont(n)).map(([n, nome]) => `${cont(n)} ${nome}`);
+    if (d.secretas.length) partes.push(`${d.secretas.length} secreta${d.secretas.length > 1 ? 's' : ''}`);
+    document.getElementById('medalhas-sub').textContent = partes.join(', ') || 'Nenhuma ainda.';
+    const abas = document.getElementById('medalhas-abas'); abas.replaceChildren();
+    [['todas', 'Todas'], ['tem', 'Só as que tem'], ['faltam', 'Faltam'], ...(d.perfil.meu && minhasMedalhas ? [['molduras', 'Molduras'], ['nome', 'Nome'], ['emotes', 'Emotes']] : [])].forEach(([id, nome]) => {
+        const b = elemento('button', id === abaMedalhas ? 'ativa' : '', nome); b.type = 'button'; b.setAttribute('aria-pressed', String(id === abaMedalhas));
+        b.addEventListener('click', () => { abaMedalhas = id; desenharTelaMedalhas(); }); abas.appendChild(b);
+    });
+    if (abaMedalhas === 'molduras') return desenharMolduras(corpo);
+    if (abaMedalhas === 'nome') return desenharNome(corpo);
+    if (abaMedalhas === 'emotes') return desenharEmotes(corpo);
+    const grade = (titulo, quantas, itens) => {
+        if (!itens.length) return;
+        const cab = elemento('div', 'medalhas-cab'); cab.append(elemento('b', '', titulo), elemento('span', '', quantas)); corpo.appendChild(cab);
+        const g = elemento('div', 'medalhas-grade'); itens.forEach((c) => g.appendChild(cartaoMedalha(c, 60))); corpo.appendChild(g);
+    };
+    const quer = (c) => abaMedalhas === 'todas' || (abaMedalhas === 'tem') === !c.falta;
+    GRUPOS_MEDALHAS.forEach(([g, nome]) => {
+        const lista = d.conquistas.filter((c) => c.grupo === g).map((c) => (c.ganha ? c : { ...c, falta: true }));
+        grade(nome, `${lista.filter((c) => !c.falta).length} de ${lista.length}`, lista.filter(quer));
+    });
+    if (d.temporada.length) { const t = d.temporada.map((x) => ({ ...x, temporada: true, falta: !x.vezes.length })); grade('Temporada', 'só saem na época certa', t.filter(quer)); }
+    const especiais = ganhas.filter((c) => c.secreta || c.id === 'pioneiro');
+    const cab = `${d.secretas.length} de ${d.totalSecretas} secretas`;
+    if (abaMedalhas !== 'faltam') grade('Especiais e secretas', cab, especiais);
+    const faltam = d.totalSecretas - d.secretas.length;
+    if (abaMedalhas !== 'tem' && faltam > 0) corpo.appendChild(elemento('div', 'perfil-vazio secretas-dica', d.perfil.meu ? `Ainda há ${faltam} secreta${faltam > 1 ? 's' : ''} para descobrir. Ninguém vai te contar como.` : `Faltam ${faltam} secretas.`));
+    if (!corpo.childNodes.length) corpo.appendChild(elemento('div', 'perfil-vazio', 'Nada por aqui.'));
+}
+function desenharMolduras(corpo) {
+    corpo.appendChild(elemento('div', 'perfil-vazio', 'A moldura aparece em volta da sua foto na lista de membros e no perfil.'));
+    const g = elemento('div', 'medalhas-grade molduras');
+    const foto = document.getElementById('perfil-avatar').style;
+    [{ id: 'nenhuma', titulo: 'Nenhuma', como: '', tem: true }, ...minhasMedalhas.molduras].forEach((m) => {
+        const usando = (minhasMedalhas.moldura || 'nenhuma') === m.id;
+        const b = elemento('button', 'cartao-medalha' + (m.tem ? '' : ' falta') + (usando ? ' usando' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(usando));
+        const av = elemento('span', 'avatar-participante'); aplicarAvatar(av, perfilAberto.perfil.usuario, perfilAberto.perfil.nome, urlAvatarSegura(perfilAberto.perfil.avatar)); aplicarMoldura(av, m.id);
+        if (!foto.backgroundImage || foto.backgroundImage === 'none') { /* sem foto: fica a letra */ }
+        b.append(av, elemento('b', '', m.titulo), elemento('span', 'nivel', usando ? 'Usando' : m.tem ? '' : m.como));
+        b.addEventListener('click', () => { if (!m.tem) return mostrarNotificacao(`Para liberar a moldura ${m.titulo}: ${m.como}`, 'info'); salvarMedalhas({ moldura: m.id }); });
+        g.appendChild(b);
+    });
+    corpo.appendChild(g);
+}
+// Cor do nome e a medalha que fica ao lado dele.
+function desenharNome(corpo) {
+    const cab = (t) => { const c = elemento('div', 'medalhas-cab'); c.appendChild(elemento('b', '', t)); corpo.appendChild(c); };
+    cab('Cor do nome');
+    const cores = elemento('div', 'cores-nome');
+    [{ id: 'nenhuma', titulo: 'Normal', como: '', tem: true }, ...minhasMedalhas.cores].forEach((c) => {
+        const usando = (minhasMedalhas.cor || 'nenhuma') === c.id;
+        const b = elemento('button', 'cartao-medalha' + (c.tem ? '' : ' falta') + (usando ? ' usando' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(usando));
+        const n = elemento('b', 'amostra-nome', perfilAberto.perfil.nome); if (c.tem) pintarNome(n, c.id);
+        b.append(n, elemento('span', 'nivel', c.tem ? c.titulo : c.titulo + ': ' + c.como));
+        b.addEventListener('click', () => { if (!c.tem) return mostrarNotificacao(`Para liberar: ${c.como}`, 'info'); salvarMedalhas({ cor: c.id }); });
+        cores.appendChild(b);
+    });
+    corpo.appendChild(cores);
+    cab('Medalha ao lado do nome');
+    const g = elemento('div', 'medalhas-grade');
+    const opcao = (id, dentro) => {
+        const usando = (minhasMedalhas.destaque || '') === id;
+        const b = elemento('button', 'cartao-medalha' + (usando ? ' usando' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(usando)); b.append(...dentro);
+        b.addEventListener('click', () => salvarMedalhas({ destaque: id })); g.appendChild(b);
+    };
+    opcao('', [elemento('span', 'sem-medalha', '–'), elemento('b', '', 'Nenhuma')]);
+    medalhasGanhas(perfilAberto).filter((c) => c.id !== 'pioneiro').forEach((c) => opcao(c.id, [...cartaoMedalha(c, 60).childNodes]));
+    corpo.appendChild(g);
+}
+function desenharEmotes(corpo) {
+    corpo.appendChild(elemento('div', 'perfil-vazio', 'Com bronze ou prata você usa o emote para reagir às mensagens. Com ouro, também manda ele grande no chat.'));
+    const g = elemento('div', 'medalhas-grade');
+    minhasMedalhas.emotes.forEach((e) => {
+        const c = elemento('div', 'cartao-medalha' + (e.nivel ? '' : ' falta')); const s = elemento('span', 'medalha'); s.innerHTML = window.Medalhas.emote(e.id, 60);
+        c.append(s, elemento('b', '', e.titulo), elemento('span', 'nivel', e.nivel >= 3 ? 'Reação e chat' : e.nivel ? 'Reação' : 'Medalha: ' + e.de));
+        g.appendChild(c);
+    });
+    corpo.appendChild(g);
+}
+async function salvarMedalhas(mudanca) {
+    try {
+        await api('POST', '/conta/medalhas', mudanca);
+        await carregarMinhasMedalhas();
+        const d = window.Perfil.validarPerfil(await api('GET', `/perfil/${encodeURIComponent(obterIdentidadeUsuario())}`));
+        if (d && document.getElementById('tela-perfil').style.display === 'flex' && perfilAberto && perfilAberto.perfil.meu) { desenharPerfil(d); }
+        if (document.getElementById('tela-medalhas').style.display === 'flex') desenharTelaMedalhas();
+        carregarConquistasMembros();
+        return true;
+    } catch (err) { mostrarNotificacao('Não consegui salvar: ' + err.message); return false; }
+}
+// Vitrine: clica nas medalhas que quer mostrar, até 5, na ordem do clique.
+function escolherVitrine() {
+    const d = perfilAberto; if (!d) return;
+    const corpo = document.getElementById('medalhas-corpo'); const todas = medalhasGanhas(d);
+    let marcadas = d.vitrine.filter((id) => todas.some((c) => c.id === id));
+    document.getElementById('tela-medalhas').style.display = 'flex';
+    document.getElementById('medalhas-titulo').textContent = 'Escolha até 5 para a vitrine';
+    document.getElementById('medalhas-abas').replaceChildren(); corpo.replaceChildren();
+    const sub = document.getElementById('medalhas-sub');
+    const g = elemento('div', 'medalhas-grade'); corpo.appendChild(g);
+    const pintar = () => {
+        sub.textContent = marcadas.length ? `${marcadas.length} de 5 escolhidas, na ordem em que você clicou.` : 'Sem escolha, aparecem as suas melhores.';
+        g.replaceChildren(...todas.map((c) => {
+            const n = marcadas.indexOf(c.id);
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'cartao-medalha' + (n >= 0 ? ' usando' : ''); b.setAttribute('aria-pressed', String(n >= 0));
+            const dentro = cartaoMedalha(c, 60); b.title = dentro.title; b.append(...dentro.childNodes);
+            if (n >= 0) b.appendChild(elemento('span', 'ordem', String(n + 1)));
+            b.addEventListener('click', () => {
+                if (n >= 0) marcadas = marcadas.filter((x) => x !== c.id);
+                else if (marcadas.length >= 5) return mostrarNotificacao('São no máximo 5. Tire uma antes.', 'info');
+                else marcadas = [...marcadas, c.id];
+                pintar();
+            });
+            return b;
+        }));
+    };
+    pintar();
+    const salvar = elemento('button', 'ver-medalhas', 'Salvar vitrine'); salvar.type = 'button';
+    salvar.addEventListener('click', async () => { salvar.disabled = true; if (await salvarMedalhas({ vitrine: marcadas })) fecharMedalhas(); else salvar.disabled = false; });
+    corpo.appendChild(salvar);
+}
+document.getElementById('medalhas-fechar').addEventListener('click', fecharMedalhas);
+document.getElementById('tela-medalhas').addEventListener('click', (e) => { if (e.target.id === 'tela-medalhas') fecharMedalhas(); });
+document.getElementById('tela-medalhas').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); fecharMedalhas(); } });
+
+// ---- Destaques da semana e meta do grupo ----
+let dadosSemana = null; let qualSemana = 'esta';
+async function abrirSemana() {
+    const id = servidorAtual.id; if (!id) return;
+    try {
+        const d = window.Perfil.validarSemana(await api('GET', `/servidores/${id}/semana`));
+        if (!d) throw new Error('Resposta inesperada do servidor.');
+        if (id !== servidorAtual.id) return;
+        dadosSemana = d; qualSemana = d.esta.destaques.length ? 'esta' : 'passada'; // segunda cedo ainda não tem nada nesta
+        document.getElementById('tela-semana').style.display = 'flex'; desenharSemana();
+        document.getElementById('semana-fechar').focus({ preventScroll: true });
+    } catch (err) { mostrarNotificacao('Não consegui abrir os destaques: ' + err.message); }
+}
+function fecharSemana() { document.getElementById('tela-semana').style.display = 'none'; }
+function desenharSemana() {
+    const corpo = document.getElementById('semana-corpo'); corpo.replaceChildren(); const P = window.Perfil;
+    const abas = elemento('div', 'medalhas-abas');
+    [['esta', 'Esta semana'], ['passada', 'Semana passada']].forEach(([id, nome]) => { const b = elemento('button', id === qualSemana ? 'ativa' : '', nome); b.type = 'button'; b.setAttribute('aria-pressed', String(id === qualSemana)); b.addEventListener('click', () => { qualSemana = id; desenharSemana(); }); abas.appendChild(b); });
+    const s = dadosSemana[qualSemana];
+    corpo.append(abas, elemento('div', 'perfil-vazio semana-dias', s.de ? `De ${P.dataCurta(s.de)} a ${P.dataCurta(s.ate)}. Toda segunda começa de novo.` : ''));
+    const g = elemento('div', 'semana-grade');
+    [['voz', 'Mais tempo em call', 'radialista'], ['tela', 'Mais transmitiu', 'pipoca'], ['reacoes', 'Mais reagiu', 'reator']].forEach(([tipo, titulo, desenho]) => {
+        const x = s.destaques.find((k) => k.tipo === tipo); const c = elemento('div', 'semana-cartao');
+        const t = elemento('div', 'semana-titulo'); t.append(elementoMedalha(desenho, 1, 28), elemento('span', '', titulo)); c.appendChild(t);
+        if (x) {
+            const av = elemento('span', 'avatar-participante'); aplicarAvatar(av, x.usuario, x.nome, urlAvatarSegura(x.avatar)); aplicarMoldura(av, molduraDe(x.usuario));
+            const nome = elemento('b', '', x.nome); pintarNome(nome, corDoNome(x.usuario));
+            c.append(av, nome, elemento('span', 'semana-valor', tipo === 'reacoes' ? x.valor.toLocaleString('pt-BR') : P.formatarDuracao(x.valor)));
+        } else c.appendChild(elemento('div', 'perfil-vazio', 'Ninguém ainda'));
+        g.appendChild(c);
+    });
+    corpo.appendChild(g);
+    const m = dadosSemana.meta; const h = (v) => Math.floor(v / 3600); const bateu = m.feito >= m.alvo;
+    const q = elemento('div', 'quase-la'); q.appendChild(elementoMedalha('t_meta', bateu ? 0 : -1, 64));
+    const t = elemento('div', 'quase-la-texto'); const cab = elemento('div', 'quase-la-cab');
+    cab.append(elemento('b', '', `Meta do grupo em ${m.nomeMes}`), elemento('span', '', `${h(m.feito)} de ${h(m.alvo)} horas`));
+    const barra = elemento('div', 'barra'); const i = document.createElement('i'); i.style.width = Math.min(100, Math.round(m.feito / m.alvo * 100)) + '%'; barra.appendChild(i);
+    t.append(cab, barra, elemento('div', 'perfil-vazio semana-dias', bateu ? 'Meta batida! Quem ajudou com pelo menos 1 hora ganhou a medalha.' : `Faltam ${Math.ceil((m.alvo - m.feito) / 3600)} horas, somando a call de todo mundo. Se bater, quem ajudou ganha a medalha do mês.`));
+    q.appendChild(t); corpo.appendChild(q);
+}
+document.getElementById('btn-semana').addEventListener('click', abrirSemana);
+document.getElementById('semana-fechar').addEventListener('click', fecharSemana);
+document.getElementById('tela-semana').addEventListener('click', (e) => { if (e.target.id === 'tela-semana') fecharSemana(); });
+document.getElementById('tela-semana').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); fecharSemana(); } });
+// Configurações > Aparência: quem prefere tudo parado desliga as animações das molduras, medalhas e emotes.
+const CHAVE_SEM_ANIMACAO = 'estrivisor_medalhas_paradas';
+{
+    const caixa = document.getElementById('check-animar-medalhas');
+    const aplicar = () => document.body.classList.toggle('medalhas-paradas', !caixa.checked);
+    caixa.checked = !lerFlag(CHAVE_SEM_ANIMACAO); aplicar();
+    caixa.addEventListener('change', () => { gravarFlag(CHAVE_SEM_ANIMACAO, !caixa.checked); aplicar(); });
+}
+
+// ---- Ganhou medalha: cartão no canto, um de cada vez ----
+const filaMedalhas = []; let mostrandoMedalha = false; let avisosRecebidos = '';
+function receberMedalhasNovas(novas) {
+    if (!Array.isArray(novas) || !novas.length) return;
+    const assinatura = JSON.stringify(novas);
+    if (assinatura === avisosRecebidos) return; // o servidor repete até o app confirmar
+    avisosRecebidos = assinatura;
+    filaMedalhas.push(...novas.slice(0, 20));
+    api('POST', '/conta/medalhas/vistas', { quantas: novas.length }).then(() => { avisosRecebidos = ''; }).catch(() => {});
+    carregarConquistasMembros(); carregarMinhasMedalhas();
+    proximaMedalha();
+}
+function proximaMedalha() {
+    if (mostrandoMedalha || !filaMedalhas.length) return;
+    const m = filaMedalhas.shift(); const id = String(m.id || '').slice(0, 20); const nivel = Math.min(3, Number(m.nivel) || 0);
+    const desenho = window.Medalhas.medalha(id, nivel, 72);
+    if (!desenho) return proximaMedalha();
+    mostrandoMedalha = true;
+    const c = elemento('button', 'cartao-ganhou n' + (m.secreta ? 's' : m.temporada ? '3' : nivel)); c.type = 'button'; c.title = 'Ver o meu perfil';
+    const s = elemento('span', 'medalha'); s.innerHTML = desenho;
+    const t = elemento('span', 'cartao-ganhou-texto');
+    t.append(elemento('span', 'de', m.secreta ? 'Você descobriu uma medalha secreta' : m.temporada ? 'Você ganhou uma medalha de temporada' : m.unico ? 'Você ganhou uma medalha' : `Você ganhou uma medalha de ${window.Medalhas.NIVEIS[nivel].toLowerCase()}`), elemento('b', '', String(m.titulo || '').slice(0, 40)), elemento('span', '', String(m.desc || '').slice(0, 120)));
+    c.append(s, t); document.body.appendChild(c);
+    let fim; const fechar = () => { clearTimeout(fim); c.remove(); mostrandoMedalha = false; setTimeout(proximaMedalha, 400); };
+    fim = setTimeout(fechar, 8000);
+    c.addEventListener('click', () => { fechar(); abrirPerfil(obterIdentidadeUsuario()); });
+}
+
+// ---- Emotes ----
+const emotesDoChat = () => (minhasMedalhas ? minhasMedalhas.emotes.filter((e) => e.nivel >= 3) : []);
+function elementoEmote(id, t) { const s = document.createElement('span'); s.className = 'emote'; s.innerHTML = window.Medalhas.emote(id, t); const e = minhasMedalhas && minhasMedalhas.emotes.find((x) => x.id === id); if (e) s.title = e.titulo; return s; }
+const textoSemCodigo = (t) => (window.Medalhas.emoteDoCodigo(t) ? 'Mandou um emote' : t); // avisos e cartões mostram palavras
+async function desenharAbaPioneiros(nova) {
+    const d = await api('GET', '/admin/pioneiros');
+    const nomes = new Map([...d.sugestao, ...d.confirmados].map((x) => [x.usuario, x]));
+    let lista = (d.confirmados.length ? d.confirmados : d.sugestao).map((x) => x.usuario);
+    const area = document.createElement('div'); nova.appendChild(area);
+    const pintar = () => {
+        area.replaceChildren(subtituloAdmin(d.confirmados.length ? 'Lista confirmada' : 'Sugestão, por ordem de entrada'));
+        lista.forEach((u, i) => {
+            const x = nomes.get(u);
+            const mover = (passo) => { const l = [...lista]; [l[i], l[i + passo]] = [l[i + passo], l[i]]; lista = l; pintar(); };
+            area.appendChild(linhaAdmin({ usuario: u, titulo: `Nº ${i + 1} · ${x.nome}`, sub: x.desde ? 'entrou em ' + new Date(x.desde).toLocaleDateString('pt-BR') : 'confirmado', botoes: [
+                ...(i ? [{ texto: '↑', acao: () => mover(-1) }] : []), ...(i < lista.length - 1 ? [{ texto: '↓', acao: () => mover(1) }] : []),
+                { texto: 'Tirar', perigo: true, acao: () => { lista = lista.filter((k) => k !== u); pintar(); } }] }));
+        });
+        const fora = d.sugestao.filter((x) => !lista.includes(x.usuario));
+        if (fora.length) { area.appendChild(subtituloAdmin('Fora da lista')); fora.forEach((x) => area.appendChild(linhaAdmin({ usuario: x.usuario, titulo: x.nome, sub: 'entrou em ' + new Date(x.desde).toLocaleDateString('pt-BR'), botoes: [{ texto: 'Colocar', acao: () => { lista = [...lista, x.usuario]; pintar(); } }] }))); }
+        const b = document.createElement('button'); b.textContent = `Confirmar ${lista.length} pioneiro${lista.length === 1 ? '' : 's'}`; b.style.marginTop = '12px';
+        b.addEventListener('click', async () => {
+            const r = await pedirTexto({ titulo: `Confirmar ${lista.length} pioneiro(s)?`, dica: 'A medalha aparece para todo mundo com esses números.', semCampo: true, rotuloOk: 'Confirmar' });
+            if (!r) return;
+            try { await api('POST', '/admin/pioneiros', { usuarios: lista }); mostrarNotificacao('Pioneiros confirmados.', 'info'); carregarConquistasMembros(); desenharAbaAdmin(); }
+            catch (err) { mostrarNotificacao('Não foi possível: ' + err.message); }
+        });
+        area.appendChild(b);
+    };
+    pintar();
+}
+
 let perfilEmAbertura = 0;
 async function abrirPerfil(usuario) {
     const meu = ++perfilEmAbertura;
@@ -5267,6 +5734,8 @@ async function abrirPerfil(usuario) {
         const d = window.Perfil.validarPerfil(await api('GET', `/perfil/${encodeURIComponent(usuario)}`));
         if (meu !== perfilEmAbertura) return;
         if (!d) throw new Error('Resposta inesperada do servidor.');
+        if (d.perfil.meu && d.novo) await carregarMinhasMedalhas();
+        if (meu !== perfilEmAbertura) return;
         desenharPerfil(d);
         document.getElementById('tela-perfil').style.display = 'flex';
         mostrarPreviaNoPerfil(String(usuario));
@@ -5274,7 +5743,7 @@ async function abrirPerfil(usuario) {
         document.querySelector('#tela-perfil .cartao-login').scrollTop = 0;
     } catch (err) { mostrarNotificacao(err.status === 403 ? 'Esta pessoa deixou o perfil privado.' : 'Não consegui abrir o perfil: ' + err.message); }
 }
-function fecharPerfil() { perfilEmAbertura++; pararPreviaNoPerfil(); document.getElementById('tela-perfil').style.display = 'none'; }
+function fecharPerfil() { perfilEmAbertura++; perfilAberto = null; fecharMedalhas(); pararPreviaNoPerfil(); document.getElementById('tela-perfil').style.display = 'none'; }
 document.getElementById('perfil-fechar').addEventListener('click', fecharPerfil);
 document.getElementById('tela-perfil').addEventListener('click', (e) => { if (e.target.id === 'tela-perfil') fecharPerfil(); });
 document.getElementById('tela-perfil').addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharPerfil(); });
@@ -5415,6 +5884,7 @@ async function fazerPing() {
         registrarUltimasServidor(id, d.ultimas);
         if (id !== servidorAtual.id) return; // trocou de servidor no meio
         aplicarOnline(d.online);
+        receberMedalhasNovas(d.medalhasNovas);
         if (d.versao !== servidorAtual.versao) await recarregarServidorAtual();
     } catch (err) {
         if (err.status === 403 || err.status === 404) await perdeuAcesso(id);
@@ -5443,6 +5913,10 @@ function pingarOutrosServidores() {
 // Medalhas de cada membro, mostradas embaixo do nome nas listas da direita (o servidor guarda 1 min em cache).
 let conquistasMembros = new Map(); // usuario -> [{ icone, titulo }]
 let cargosMembros = new Map();     // usuario -> ['fundador' | 'moderador']
+let visuaisMembros = new Map();    // usuario -> { moldura, pioneiro }
+let visuaisDesenhados = '[]';
+let quantosTem = {};               // id da medalha -> quantas pessoas do servidor têm
+let temVisuais = false;            // servidor já manda medalhas com nível e molduras
 // Selos de cargo, do mais alto pro mais baixo. O dono do servidor vem da lista de membros do próprio servidor.
 const CARGOS = {
     fundador: { texto: '🔱 Fundador', dica: 'Fundador do Estrivisor: quem criou e administra o app.', classe: 'fundador' },
@@ -5463,8 +5937,8 @@ async function carregarConquistasMembros() {
         if (id !== servidorAtual.id) return;
         const mapa = new Map();
         Object.entries((d && d.pessoas) || {}).slice(0, 60).forEach(([usuario, lista]) => {
-            const limpas = (Array.isArray(lista) ? lista : []).slice(0, 12)
-                .map((c) => ({ icone: String((c && c.icone) || '').slice(0, 8), titulo: String((c && c.titulo) || '').slice(0, 40) })).filter((c) => c.icone);
+            const limpas = (Array.isArray(lista) ? lista : []).slice(0, 40)
+                .map((c) => ({ id: String((c && c.id) || '').slice(0, 20), nivel: Math.min(3, Number(c && c.nivel) || 0), secreta: c && c.secreta === true, temporada: c && c.temporada === true, unico: c && c.unico === true, icone: String((c && c.icone) || '').slice(0, 8), titulo: String((c && c.titulo) || '').slice(0, 40) })).filter((c) => c.icone);
             if (limpas.length) mapa.set(String(usuario), limpas);
         });
         conquistasMembros = mapa;
@@ -5474,6 +5948,15 @@ async function carregarConquistasMembros() {
             if (ok.length) cargos.set(String(usuario), ok.slice(0, 1));
         });
         cargosMembros = cargos;
+        temVisuais = Boolean(d && d.visuais);
+        visuaisMembros = new Map(Object.entries((d && d.visuais) || {}).slice(0, 60).map(([u, v]) => [String(u), {
+            moldura: String((v && v.moldura) || '').slice(0, 20), pioneiro: Number(v && v.pioneiro) || 0, cor: String((v && v.cor) || '').slice(0, 12),
+            destaque: String((v && v.destaque) || '').slice(0, 20), destaqueNivel: Math.min(3, Number(v && v.destaqueNivel) || 0), vivos: (Array.isArray(v && v.vivos) ? v.vivos : []).slice(0, 20).map(String),
+        }]));
+        quantosTem = Object.fromEntries(Object.entries((d && d.quantos) || {}).slice(0, 80).map(([k, n]) => [k, Number(n) || 0]));
+        document.getElementById('btn-semana').hidden = !temVisuais;
+        const visuaisAgora = JSON.stringify([...visuaisMembros]);
+        if (visuaisAgora !== visuaisDesenhados) { visuaisDesenhados = visuaisAgora; chatCanal.redesenhar(); }
         atualizarListaOnline();
         if (vozConectada()) atualizarListaMembros();
     } catch (e) { /* servidor antigo ou sem internet: fica sem as medalhas */ }
@@ -5487,9 +5970,11 @@ function seloCargo(c) {
     return s;
 }
 function linhaConquistas(usuario, { quantas = 3 } = {}) {
-    const lista = conquistasMembros.get(String(usuario));
-    const cargos = cargosDe(usuario);
-    const comMedalhas = Boolean(lista) && quantas > 0;
+    const destaque = (visuaisMembros.get(String(usuario)) || {}).destaque; // já está ao lado do nome: não repete embaixo
+    const todas = conquistasMembros.get(String(usuario));
+    const lista = todas && destaque ? todas.filter((c) => c.id !== destaque) : todas;
+    const cargos = cargosDe(usuario).filter((c) => !(temVisuais && c === 'fundador')); // o Fundador virou medalha, ao lado do nome
+    const comMedalhas = Boolean(lista && lista.length) && quantas > 0;
     if (!comMedalhas && !cargos.length) return null;
     // Cargo em uma linha, medalhas na de baixo: ficam alinhadas em todo mundo.
     const linhas = document.createDocumentFragment();
@@ -5498,6 +5983,16 @@ function linhaConquistas(usuario, { quantas = 3 } = {}) {
     if (comMedalhas) { // na lista vão poucas, pra não poluir; todas aparecem no perfil e ao passar o mouse
         const el = document.createElement('span');
         el.className = 'legenda-conquistas';
+        if (lista[0].id && window.Medalhas.medalha(lista[0].id, lista[0].nivel)) {
+            el.className = 'fila-medalhas';
+            lista.slice(0, quantas).forEach((c) => {
+                const m = elementoMedalha(c.id, c.nivel, 32); const nivel = nivelPorExtenso(c);
+                m.title = [c.titulo + (nivel ? ' (' + nivel + ')' : ''), raridade(c.id)].filter(Boolean).join('\n');
+                el.appendChild(m);
+            });
+            novaLinha().appendChild(el);
+            return linhas;
+        }
         el.textContent = lista.slice(0, quantas).map((c) => c.icone).join('') + (lista.length > quantas ? ` +${lista.length - quantas}` : '');
         el.title = lista.map((c) => `${c.icone} ${c.titulo}`).join('\n');
         novaLinha().appendChild(el);
@@ -5517,6 +6012,7 @@ function pararPing() {
     if (temporizadorConquistas) { clearInterval(temporizadorConquistas); temporizadorConquistas = null; }
     conquistasMembros = new Map();
     cargosMembros = new Map();
+    visuaisMembros = new Map(); quantosTem = {}; temVisuais = false;
 }
 
 // Usado quando entra/sai de um canal de voz: avisa na hora em vez de esperar o próximo ping.
@@ -5528,12 +6024,14 @@ async function conectarPresenca() {
     const identidade = obterIdentidadeUsuario();
     if (!identidade || sessaoIniciadaPara === identidade) return;
     sessaoIniciadaPara = identidade;
+    minhasMedalhas = null; document.dispatchEvent(new Event('estrivisor-medalhas'));
     const aceito = await garantirTermos();
     if (!aceito || sessaoIniciadaPara !== identidade) return; // saiu da conta na tela de termos
     qualidadeConta = null;
     atualizarQualidade();
     carregarMeusServidores();
     iniciarAmigos();
+    carregarMinhasMedalhas();
 }
 
 // ---------- Escolher / carregar servidores ----------
@@ -6059,7 +6557,7 @@ function atualizarListaOnline() {
 
     // A presença chega a cada 10 s, quase sempre igual: só remonta a lista quando algo mudou.
     const assinatura = JSON.stringify([servidorAtual.id, servidorAtual.dono, obterIdentidadeUsuario(), servidorAtual.membros,
-        (servidorAtual.canais || []).map((c) => [c.id, c.nome]), [...presencaParticipantes], [...conquistasMembros], [...cargosMembros]]);
+        (servidorAtual.canais || []).map((c) => [c.id, c.nome]), [...presencaParticipantes], [...conquistasMembros], [...cargosMembros], [...visuaisMembros], temVisuais]);
     if (assinatura === assinaturaMembros) return;
     assinaturaMembros = assinatura;
 
@@ -6080,6 +6578,8 @@ function atualizarListaOnline() {
                 ${info.status ? `<span class="legenda-status" title="${escaparHtml(info.status)}">${escaparHtml(info.status)}</span>` : ''}
             </span>`;
         aplicarAvatar(item.querySelector('.avatar-participante'), identity, info.nome, info.avatar);
+        aplicarMoldura(item.querySelector('.avatar-participante'), molduraDe(identity));
+        { const nome = item.querySelector('.linha-nome'); nome.insertBefore(selosDoNome(identity), nome.children[1] || null); pintarNome(nome.children[0], corDoNome(identity)); }
         { const medalhas = linhaConquistas(identity); if (medalhas) item.querySelector('.info-membro').appendChild(medalhas); }
         if (identity !== obterIdentidadeUsuario()) {
             item.style.cursor = 'pointer';
@@ -8517,7 +9017,7 @@ const ROTULOS_ACAO = {
     'aviso-geral': 'publicou um aviso geral', 'tirar-aviso-geral': 'tirou o aviso geral', 'tirar-da-chamada': 'tirou da chamada',
     'expulsar-do-servidor': 'expulsou de um servidor', 'liberar-volta-ao-servidor': 'liberou a volta a um servidor de', 'trocar-dono-do-servidor': 'passou um servidor para',
     'compactar-imagens': 'compactou imagens', 'mudar-configuracao': 'mudou uma configuração', 'ligar-recurso': 'ligou um recurso', 'desligar-recurso': 'desligou um recurso',
-    'tornar-moderador': 'tornou moderador', 'tirar-moderador': 'tirou de moderador', 'apagou-a-propria-conta': 'apagou a própria conta'
+    'tornar-moderador': 'tornou moderador', 'tirar-moderador': 'tirou de moderador', 'apagou-a-propria-conta': 'apagou a própria conta', pioneiros: 'confirmou a lista de pioneiros'
 };
 let papelAdmin = 'admin';            // 'admin' ou 'moderador' (o servidor diz)
 const filtroAdmin = {};              // texto da busca de cada aba
@@ -8660,6 +9160,9 @@ async function desenharAbaAdmin(dadosAcesso) {
         } else if (minha === 'espaco') {
             dica.textContent = 'Quanto cada servidor ocupa em imagens e sons. Compactar troca as imagens originais pela versão reduzida: nada some, só perde qualidade.';
             await desenharAbaEspaco(nova);
+        } else if (minha === 'pioneiros') {
+            dica.textContent = 'Os primeiros membros ganham a medalha de Pioneiro com um número. Confira a ordem, tire quem não deve estar e confirme. Dá para corrigir depois.';
+            await desenharAbaPioneiros(nova);
         } else if (minha === 'sistema') {
             dica.textContent = 'Ajustes que valem na hora, sem mexer no servidor. Em branco = usa o que está no arquivo de configuração.';
             await desenharAbaSistema(nova);

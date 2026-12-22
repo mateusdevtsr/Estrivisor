@@ -64,8 +64,9 @@ const { criarPainel } = require('./painel');
 const { criarPrevia } = require('./previa');
 const { criarChamadas, ErroChamada } = require('./chamadas');
 const { criarSustos, ErroSusto } = require('./sustos');
-const { criarEstatisticas } = require('./estatisticas');
+const { criarEstatisticas, diaDe } = require('./estatisticas');
 const conquistas = require('./conquistas');
+const { criarMedalhas, TITULOS: TITULOS_MEDALHAS } = require('./medalhas');
 const { criarSons, ErroSons } = require('./sonsservidor');
 const { criarImagens, ErroImagens } = require('./imagensservidor');
 const { criarAdminExtra, ErroAdmin } = require('./adminextra');
@@ -781,6 +782,7 @@ app.delete('/conta/dados', rota(async (req, res, usuario, sessao) => {
   amigos.apagarDe(usuario);
   metricas.apagarDe(usuario);
   estatisticas.apagarDe(usuario);
+  medalhas.esquecer(usuario);
   sonsDoServidor.apagarDe(usuario);
   chaves.apagarDe(usuario);
   adminExtra.apagarDe(usuario);
@@ -970,6 +972,11 @@ function presencaAgora() {
   return { online: total, porServidor };
 }
 
+function quantosNoCanal(servidorId, canal, menos) {
+  const limite = Date.now() - TTL_PRESENCA_MS; let n = 0;
+  for (const [u, p] of presenca.get(servidorId) || []) if (u !== menos && p.canalVoz === canal && p.ultimo > limite) n++;
+  return n;
+}
 function listarOnline(servidorId) {
   const mapa = presenca.get(servidorId);
   if (!mapa) return [];
@@ -982,11 +989,61 @@ function listarOnline(servidorId) {
   return online;
 }
 
+// ---- Medalhas (regras em conquistas.js, contagens em medalhas.js) ----
+const ultimoServidor = new Map(); // usuario -> servidor em que estava ativo (onde sai o aviso no chat)
+const anunciosDe = new Map();     // usuario -> [horários]: no máximo 3 avisos no chat por hora
+const medalhas = criarMedalhas({
+  aquecimentoMs: process.env.MEDALHAS_AQUECIMENTO_MS === undefined ? 90000 : Number(process.env.MEDALHAS_AQUECIMENTO_MS) || 0,
+  estatisticas,
+  ehFundador: (u) => acesso.ehAdmin(u),
+  inicioDe: (u) => {
+    const p = estatisticas.lerPessoa(u);
+    const datas = repo.servidoresDe(u).map((x) => (x.membros.find((m) => m.usuario === u) || {}).entrouEm).concat(p ? p.desde : []).filter((t) => t > 0);
+    return datas.length ? Math.min(...datas) : 0;
+  },
+  aoGanhar: (u, aviso) => {
+    for (const s of repo.servidoresDe(u)) cacheConquistas.delete(s.id);
+    if (!(aviso.secreta || aviso.temporada || aviso.nivel >= 2) || estatisticas.ehPrivado(u)) return; // bronze e perfil privado não vão para o chat
+    const t = Date.now();
+    const recentes = (anunciosDe.get(u) || []).filter((x) => t - x < 3600000);
+    if (recentes.length >= 3) return;
+    const meus = repo.servidoresDe(u);
+    const s = meus.find((x) => x.id === ultimoServidor.get(u)) || meus[0];
+    const canal = s && s.canais.find((c) => c.tipo === 'texto');
+    if (!canal) return;
+    recentes.push(t); anunciosDe.set(u, recentes);
+    const nome = (s.membros.find((m) => m.usuario === u) || {}).nome || nomeEAvatar(u).nome || 'Alguém';
+    const titulo = TITULOS_MEDALHAS[aviso.id];
+    if (aviso.id === 't_meta') return; // a meta é de todo mundo: sai um aviso só (veja conferirMeta)
+    conversas.enviar(chaveCanal(s.id, canal.id), {
+      usuario: 'estrivisor', nome: 'Estrivisor', avatar: '', medalha: { id: aviso.id, nivel: aviso.nivel, usuario: u },
+      texto: aviso.temporada ? `🏅 ${nome} ganhou ${titulo} ${aviso.vez}` : aviso.secreta ? `🏅 ${nome} descobriu a medalha secreta "${titulo}"` : `🏅 ${nome} ganhou ${titulo} de ${conquistas.NIVEIS[aviso.nivel]}`,
+    });
+  },
+});
+setInterval(() => { const t = Date.now(); for (const [u, l] of anunciosDe) if (!l.some((x) => t - x < 3600000)) anunciosDe.delete(u); }, 600000).unref();
+
+// A cada 5 minutos por servidor, com gente em chamada: a meta do mês foi batida?
+const metaConferida = new Map(); // servidorId -> { em, mes já avisado }
+function conferirMeta(servidor, agora = false) {
+  const c = metaConferida.get(servidor.id) || { em: 0, avisado: '' };
+  if (!agora && Date.now() - c.em < 300000) return;
+  c.em = Date.now(); metaConferida.set(servidor.id, c);
+  const membros = servidor.membros.map((m) => m.usuario);
+  const antes = membros.some((u) => ((medalhas.direitos(u).temporada.t_meta) || []).includes(diaDe(Date.now()).slice(0, 7)));
+  const r = medalhas.meta(membros);
+  if (r.feito < r.alvo || antes || c.avisado === r.mes || membros.length < 2) return;
+  c.avisado = r.mes;
+  const canal = servidor.canais.find((x) => x.tipo === 'texto');
+  if (canal) conversas.enviar(chaveCanal(servidor.id, canal.id), { usuario: 'estrivisor', nome: 'Estrivisor', avatar: '', medalha: { id: 't_meta', nivel: 0, usuario: '' }, texto: `🏅 A turma bateu a meta do mês: ${Math.round(r.alvo / 3600)} horas em chamada!` });
+}
+
 app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
   const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
   const { nome, avatar, canalVoz, status } = req.body || {};
   const canalOk = typeof canalVoz === 'string' && servidor.canais.some((c) => c.id === canalVoz && c.tipo === 'voz') ? canalVoz : null;
   if (!presenca.has(servidor.id)) presenca.set(servidor.id, new Map());
+  const canalAnterior = (presenca.get(servidor.id).get(usuario) || {}).canalVoz;
   presenca.get(servidor.id).set(usuario, {
     nome: limparTexto(nome, 40) || (sessao && sessao.perfil.nome) || usuario,
     avatar: sessao ? (sessao.perfil.avatar || '') : limparAvatar(avatar),
@@ -1002,6 +1059,17 @@ app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
     const corpo = req.body || {};
     const parceiros = [];
     if (canalOk) for (const [u, p] of presenca.get(servidor.id)) if (u !== usuario && p.canalVoz === canalOk && p.ultimo > Date.now() - TTL_PRESENCA_MS) parceiros.push(u);
+    // As medalhas vêm antes: na primeira vez elas copiam o total que a pessoa já tinha.
+    if (canalOk) { ultimoServidor.set(usuario, servidor.id); conferirMeta(servidor); }
+    const minha = presenca.get(servidor.id).get(usuario);
+    minha.cinema = Boolean(canalOk) && corpo.cinema === true;
+    const naSala = parceiros.map((u) => presenca.get(servidor.id).get(u));
+    medalhas.presenca(usuario, servidor.id, {
+      canal: canalOk, parceiros, membros: servidor.membros.map((m) => m.usuario), mudo: corpo.mudo === true,
+      transmito: minha.transmitindo, transmitindo: naSala.filter((p) => p.transmitindo).length + (minha.transmitindo ? 1 : 0),
+      cinemaCom: minha.cinema ? naSala.filter((p) => p.cinema).length : 0,
+      sobraram: canalOk || !canalAnterior ? 0 : quantosNoCanal(servidor.id, canalAnterior, usuario),
+    });
     estatisticas.aviso(usuario, servidor.id, {
       voz: !!canalOk, tela: corpo.transmitindo === true, jogo: typeof corpo.jogo === 'string' ? corpo.jogo : '', parceiros,
       privado: typeof corpo.perfilPrivado === 'boolean' ? corpo.perfilPrivado : undefined,
@@ -1011,12 +1079,16 @@ app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
   const ultimas = {};
   servidor.canais.filter((c) => c.tipo === 'texto').forEach((c) => { ultimas[c.id] = conversas.ultimaSeq(chaveCanal(servidor.id, c.id)); });
   // A resposta já traz a versão do servidor: se mudou (canal novo, nome...), o app recarrega.
-  res.json({ versao: servidor.versao, online: listarOnline(servidor.id), ultimas });
+  // Medalhas novas que o app ainda não mostrou (ele confirma em /conta/medalhas/vistas).
+  const novas = medalhas.pendentes(usuario);
+  res.json({ versao: servidor.versao, online: listarOnline(servidor.id), ultimas, medalhasNovas: novas.length ? novas.map(avisoPublico) : undefined });
 }));
 
 app.post('/servidores/:id/presenca/sair', rota((req, res, usuario) => {
   repo.obter(req.params.id, usuario);
+  const canalAnterior = ((presenca.get(req.params.id) || new Map()).get(usuario) || {}).canalVoz;
   tirarPresenca(req.params.id, usuario);
+  if (canalAnterior) medalhas.desligou(usuario, req.params.id, quantosNoCanal(req.params.id, canalAnterior, usuario));
   res.json({ ok: true });
 }));
 
@@ -1040,7 +1112,7 @@ setInterval(() => { const t = Date.now(); for (const [u, l] of envios) if (!l.so
 
 const inteiro = (v) => (v !== undefined && v !== '' && Number.isInteger(Number(v)) ? Number(v) : undefined);
 function mensagemPublica(m) {
-  return { seq: m.seq, usuario: m.usuario, nome: m.nome, avatar: m.avatar, texto: m.texto, ts: m.ts, editadoEm: m.editadoEm, reacoes: m.reacoes, imagem: m.imagem ? { tipo: m.imagem.tipo, bytes: m.imagem.bytes, w: m.imagem.w, h: m.imagem.h } : undefined, imagemRemovida: m.imagemRemovida || undefined };
+  return { seq: m.seq, usuario: m.usuario, nome: m.nome, avatar: m.avatar, texto: m.texto, ts: m.ts, editadoEm: m.editadoEm, reacoes: m.reacoes, imagem: m.imagem ? { tipo: m.imagem.tipo, bytes: m.imagem.bytes, w: m.imagem.w, h: m.imagem.h } : undefined, imagemRemovida: m.imagemRemovida || undefined, medalha: m.medalha };
 }
 function exigirCanalTexto(servidorId, canalId, usuario) {
   const servidor = repo.obter(servidorId, usuario); // 403 se não for membro
@@ -1084,26 +1156,66 @@ function avisarCanal(servidorId, canalId, autor, msg) {
     const canal = (sv.canais || []).find((c) => c.id === canalId);
     notificacoes.avisar({
       tipo: 'canal', servidorId, servidorNome: sv.nome, canalId, canalNome: canal ? canal.nome : canalId,
-      autor, autorNome: msg.nome, texto: msg.texto, temImagem: Boolean(msg.imagem), membros: sv.membros || []
+      autor, autorNome: msg.nome, texto: textoLegivel(msg.texto), temImagem: Boolean(msg.imagem), membros: sv.membros || []
     }).catch((e) => console.error('[notificações]', e.message));
   } catch (e) { /* servidor sumiu no meio: sem aviso */ }
 }
+// Na notificação do celular, o código do emote vira o nome dele.
+const textoLegivel = (t) => { const id = conquistas.emoteDoCodigo(t); return id ? conquistas.EMOTES.find((e) => e.id === id).titulo : t; };
 function avisarDm(autor, para, msg) {
   if (!notificacoes.ativo() || !msg) return;
-  notificacoes.avisar({ tipo: 'dm', para, autor, autorNome: msg.nome, texto: msg.texto, temImagem: Boolean(msg.imagem) })
+  notificacoes.avisar({ tipo: 'dm', para, autor, autorNome: msg.nome, texto: textoLegivel(msg.texto), temImagem: Boolean(msg.imagem) })
     .catch((e) => console.error('[notificações]', e.message));
 }
 
+// Emotes de medalha: só quem ganhou usa (reagir com 1 estrela de nível; mandar grande no chat é prêmio do ouro).
+function exigirEmote(usuario, texto, nivel) {
+  const id = conquistas.emoteDoCodigo(texto);
+  if (!id) return;
+  const meu = medalhas.emotesDe(medalhas.direitos(usuario)).find((e) => e.id === id);
+  if (!meu) throw new ErroRegra(403, 'Você ainda não tem esse emote. Ele vem com uma medalha.');
+  if (meu.nivel < nivel) throw new ErroRegra(403, 'Mandar esse emote sozinho no chat vem com a medalha de ouro. Como reação você já pode usar.');
+}
+function exigirReacao(chave, seq, usuario, emoji) {
+  if (!conquistas.emoteDoCodigo(emoji)) return;
+  const m = conversas.mensagem(chave, seq);
+  if (m && m.reacoes && (m.reacoes[emoji] || []).includes(usuario)) return; // tirar a própria sempre pode
+  exigirEmote(usuario, emoji, 1);
+}
+// Secretas que dependem da conversa do canal. Só olha quem escreveu e quando, nunca o texto.
+function secretasDoCanal(servidor, canalId, usuario) {
+  ultimoServidor.set(usuario, servidor.id);
+  if (servidor.membros.length < 3) return;
+  const u = conversas.ultimasDePessoas(chaveCanal(servidor.id, canalId), 11);
+  if (u.length >= 2 && u[0].ts - u[1].ts > 7 * 86400000) medalhas.secreta(usuario, 's_vacuo');
+  if (u.length >= 10 && u.slice(0, 10).every((m) => m.usuario === usuario)) medalhas.secreta(usuario, 's_eco');
+  const hoje = diaDe(Date.now());
+  if (hoje.slice(5, 7) === '01' && diaDe(servidor.criadoEm).slice(0, 4) < hoje.slice(0, 4)) {
+    let doAno = 0;
+    for (const c of servidor.canais) if (c.tipo === 'texto') doAno += conversas.ultimasDePessoas(chaveCanal(servidor.id, c.id), 2).filter((m) => diaDe(m.ts).slice(0, 4) === hoje.slice(0, 4)).length;
+    if (doAno === 1) medalhas.secreta(usuario, 's_primeirao');
+  }
+}
+// "Chuva de reação": 5 pessoas, ou todo mundo em servidor pequeno (mínimo 3), sem contar o autor.
+function conferirChuva(servidor, msg) {
+  if (msg.medalha || !msg.reacoes) return;
+  const quem = new Set(Object.values(msg.reacoes).flat()); quem.delete(msg.usuario);
+  if (quem.size >= Math.max(3, Math.min(5, servidor.membros.length - 1))) medalhas.secreta(msg.usuario, 's_chuva');
+}
+
 app.post('/servidores/:id/canais/:canalId/mensagens', rota((req, res, usuario, sessao) => {
-  exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  const servidor = exigirCanalTexto(req.params.id, req.params.canalId, usuario);
   exigirRitmo(usuario);
+  exigirEmote(usuario, (req.body || {}).texto, 3);
   const msg = conversas.enviar(chaveCanal(req.params.id, req.params.canalId), {
     usuario, nome: nomeDoAutor(req, sessao, usuario), avatar: sessao ? (sessao.perfil.avatar || '') : '', texto: (req.body || {}).texto,
   });
   metricas.contar('msgCanal');
   estatisticas.contarMensagem(usuario);
+  medalhas.mensagem(usuario);
   res.status(201).json({ mensagem: mensagemPublica(msg) });
   avisarCanal(req.params.id, req.params.canalId, usuario, msg);
+  secretasDoCanal(servidor, req.params.canalId, usuario);
 }));
 
 // ---- Imagens, GIFs e prints no chat (veja imagensservidor.js) ----
@@ -1124,6 +1236,7 @@ function enviarComImagem(chave, usuario, sessao, req) {
   } catch (e) { imagensDoChat.remover(chave, img); throw e; }
   metricas.contar('imagensChat');
   estatisticas.contarMensagem(usuario);
+  medalhas.mensagem(usuario);
   return { publica: mensagemPublica(msg), msg };
 }
 function entregarImagem(chave, seq, res) {
@@ -1146,17 +1259,19 @@ app.get('/servidores/:id/canais/:canalId/mensagens/:seq/imagem', rota((req, res,
 
 app.patch('/servidores/:id/canais/:canalId/mensagens/:seq', rota((req, res, usuario) => {
   exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  exigirEmote(usuario, (req.body || {}).texto, 3);
   const msg = conversas.editar(chaveCanal(req.params.id, req.params.canalId), inteiro(req.params.seq), usuario, (req.body || {}).texto);
   metricas.contar('msgEditadas');
   res.json({ mensagem: mensagemPublica(msg) });
 }));
 
 app.post('/servidores/:id/canais/:canalId/mensagens/:seq/reacao', rota((req, res, usuario) => {
-  exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  const servidor = exigirCanalTexto(req.params.id, req.params.canalId, usuario);
   exigirRitmo(usuario);
+  exigirReacao(chaveCanal(req.params.id, req.params.canalId), inteiro(req.params.seq), usuario, (req.body || {}).emoji);
   const msg = conversas.reagir(chaveCanal(req.params.id, req.params.canalId), inteiro(req.params.seq), usuario, (req.body || {}).emoji);
   metricas.contar('reacoes');
-  if ((msg.reacoes && msg.reacoes[(req.body || {}).emoji] || []).includes(usuario)) estatisticas.contarReacao(usuario);
+  if ((msg.reacoes && msg.reacoes[(req.body || {}).emoji] || []).includes(usuario)) { estatisticas.contarReacao(usuario); medalhas.reacao(usuario, `${chaveCanal(req.params.id, req.params.canalId)}#${msg.seq}`); conferirChuva(servidor, msg); }
   res.json({ mensagem: mensagemPublica(msg) });
 }));
 
@@ -1220,13 +1335,19 @@ app.get('/perfil/:id', rota((req, res, usuario) => {
     if (estatisticas.ehPrivado(id)) throw new ErroRegra(403, 'Esta pessoa deixou o perfil privado.');
   }
   const resumo = estatisticas.resumoCompleto(id);
+  const x = medalhas.direitos(id);
   const quem = nomeEAvatar(id);
   const parceiros = resumo.topParceiros.map((p) => ({ nome: nomeEAvatar(p.usuario).nome, s: p.s }));
   res.json({
     perfil: { usuario: id, nome: quem.nome, avatar: quem.avatar, desde: resumo.desde, meu, privado: meu ? resumo.privado : false },
     numeros: { voz: resumo.voz, tela: resumo.tela, msgs: resumo.msgs, reacoes: resumo.reacoes, maiorSessao: resumo.maiorSessao, diasAtivos: resumo.diasAtivos, sequenciaAtual: resumo.sequenciaAtual, maiorSequencia: resumo.maiorSequencia },
     topJogos: resumo.topJogos, topParceiros: parceiros,
-    conquistas: conquistas.avaliar(resumo),
+    conquistas: medalhas.situacao(id),
+    // Secretas: o nome aparece para todos; como foi ganha, só para quem ganhou.
+    secretas: conquistas.SECRETAS.filter((s) => x.secretas.includes(s.id)).map((s) => ({ id: s.id, titulo: s.titulo, desc: meu ? s.desc : '' })),
+    totalSecretas: conquistas.SECRETAS.length,
+    temporada: conquistas.TEMPORADA.map((t) => ({ id: t.id, titulo: t.titulo, desc: t.desc, quando: t.quando, vezes: x.temporada[t.id] || [] })),
+    pioneiro: x.pioneiro, fundador: x.fundador, ...medalhas.visual(id, x),
   });
 }));
 
@@ -1244,7 +1365,7 @@ const cacheConquistas = new Map(); // servidorId -> { ate, pessoas }
 app.get('/servidores/:id/conquistas', rota((req, res, usuario) => {
   const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
   const c = cacheConquistas.get(servidor.id);
-  if (c && c.ate > Date.now()) return res.json({ pessoas: c.pessoas, cargos: c.cargos });
+  if (c && c.ate > Date.now()) return res.json(c.dados);
   const pessoas = {};
   // Cargos do Estrivisor (aparecem junto das medalhas, mesmo com perfil privado): fundador = administrador, e moderador.
   // O dono do servidor o app já sabe pela lista de membros.
@@ -1253,14 +1374,98 @@ app.get('/servidores/:id/conquistas', rota((req, res, usuario) => {
     if (acesso.ehAdmin(m.usuario)) cargos[m.usuario] = ['fundador'];
     else if (ehEquipe(m.usuario)) cargos[m.usuario] = ['moderador'];
   }
+  // Raridade: quantas pessoas deste servidor têm cada medalha. Quem tem perfil privado não entra.
+  const quantos = {}; const situacoes = new Map(); const visuais = {};
   for (const m of servidor.membros) {
-    if (estatisticas.ehPrivado(m.usuario)) continue;
-    const ganhas = conquistas.avaliar(estatisticas.resumoCompleto(m.usuario)).filter((x) => x.ganha).map((x) => ({ icone: x.icone, titulo: x.titulo }));
-    if (ganhas.length) pessoas[m.usuario] = ganhas;
+    const privado = estatisticas.ehPrivado(m.usuario);
+    const x = medalhas.direitos(m.usuario);
+    const v = medalhas.visual(m.usuario, x);
+    if (privado) { if (x.fundador && v.moldura === 'fundador') visuais[m.usuario] = { moldura: 'fundador', cor: 'fundador' }; continue; }
+    // vivos = emotes que ela já tem de prata para cima (aparecem animados)
+    const vivos = medalhas.emotesDe(x).filter((e) => e.nivel >= 2).map((e) => e.id);
+    if (v.moldura || x.pioneiro || v.destaque || v.cor || vivos.length) visuais[m.usuario] = { moldura: v.moldura || undefined, pioneiro: x.pioneiro || undefined, cor: v.cor || undefined, destaque: v.destaque || undefined, destaqueNivel: x.niveis[v.destaque] || undefined, vivos: vivos.length ? vivos : undefined };
+    const lista = medalhas.situacao(m.usuario).filter((c2) => c2.ganha).map((c2) => ({ id: c2.id, nivel: c2.nivel, unico: c2.niveis === 1 || undefined, icone: c2.icone, titulo: c2.titulo }))
+      .concat(x.secretas.map((id) => ({ id, nivel: 0, secreta: true, icone: '👻', titulo: TITULOS_MEDALHAS[id] })).filter((c2) => c2.titulo))
+      .concat(Object.keys(x.temporada).map((id) => ({ id, nivel: 0, temporada: true, icone: '🎖️', titulo: TITULOS_MEDALHAS[id] })).filter((c2) => c2.titulo));
+    lista.forEach((c2) => { quantos[c2.id] = (quantos[c2.id] || 0) + 1; });
+    if (lista.length) situacoes.set(m.usuario, { lista, vitrine: v.vitrine });
   }
-  cacheConquistas.set(servidor.id, { ate: Date.now() + 60000, pessoas, cargos });
+  // As escolhidas pela pessoa primeiro; depois as de maior nível e as mais raras. "Casca quebrada" fica por último.
+  const peso = (c2) => (c2.secreta || c2.temporada ? 2.5 : c2.id === 'novato' ? 0 : c2.id === 'amanhecer' ? 2 : c2.nivel);
+  for (const [u, { lista, vitrine }] of situacoes) {
+    const vez = (c2) => { const n = vitrine.indexOf(c2.id); return n < 0 ? 99 : n; };
+    pessoas[u] = lista.sort((a, b) => vez(a) - vez(b) || peso(b) - peso(a) || quantos[a.id] - quantos[b.id]);
+  }
+  const dados = { pessoas, cargos, quantos, visuais };
+  cacheConquistas.set(servidor.id, { ate: Date.now() + 60000, dados });
   if (cacheConquistas.size > 200) cacheConquistas.delete(cacheConquistas.keys().next().value);
-  res.json({ pessoas, cargos });
+  res.json(dados);
+}));
+
+// Aviso de medalha nova, com o texto pronto. A secreta conta ao dono como foi ganha.
+function avisoPublico(a) {
+  if (a.temporada) { const t = conquistas.TEMPORADA.find((x) => x.id === a.id) || {}; return { id: a.id, nivel: 0, temporada: true, titulo: `${t.titulo || a.id}`, desc: t.desc || '' }; }
+  const c = a.secreta ? conquistas.SECRETAS.find((x) => x.id === a.id) : conquistas.LISTA.find((x) => x.id === a.id);
+  return { id: a.id, nivel: a.nivel, secreta: a.secreta || undefined, unico: a.unico || undefined, titulo: c ? c.titulo : a.id, desc: !c ? '' : a.secreta ? c.desc : c.desc(c.metas[Math.max(0, a.nivel - 1)]) };
+}
+// Tudo que é da pessoa: o que ganhou, o que pode usar e o que escolheu (tela "Medalhas" e seletor de emotes).
+function minhasMedalhas(usuario) {
+  const x = medalhas.direitos(usuario);
+  const meus = medalhas.moldurasDe(x);
+  const emotes = Object.fromEntries(medalhas.emotesDe(x).map((e) => [e.id, e.nivel]));
+  return {
+    molduras: conquistas.MOLDURAS.filter((k) => k.id !== 'fundador' || x.fundador).map((k) => ({ id: k.id, titulo: k.titulo, como: k.como, tem: meus.includes(k.id) })),
+    emotes: conquistas.EMOTES.filter((e) => e.id !== 'chefe' || x.fundador).map((e) => ({ id: e.id, titulo: e.titulo, de: TITULOS_MEDALHAS[e.de] || { secreta: 'uma medalha secreta', fundador: 'Fundador' }[e.de], nivel: emotes[e.id] || 0 })),
+    cores: conquistas.CORES_NOME.filter((k) => k.id !== 'fundador' || x.fundador).map((k) => ({ id: k.id, titulo: k.titulo, como: k.como, tem: medalhas.coresDe(x).includes(k.id) })),
+    ...medalhas.visual(usuario, x),
+  };
+}
+app.get('/conta/medalhas', rota((req, res, usuario) => { res.json(minhasMedalhas(usuario)); }));
+app.post('/conta/medalhas', rota((req, res, usuario) => {
+  const b = req.body || {};
+  if (!medalhas.escolher(usuario, { moldura: b.moldura === undefined ? undefined : String(b.moldura), vitrine: b.vitrine, destaque: b.destaque === undefined ? undefined : String(b.destaque), cor: b.cor === undefined ? undefined : String(b.cor) })) throw new ErroRegra(400, 'Você ainda não tem essa medalha ou moldura.');
+  for (const s of repo.servidoresDe(usuario)) cacheConquistas.delete(s.id);
+  res.json(minhasMedalhas(usuario));
+}));
+app.post('/conta/medalhas/vistas', rota((req, res, usuario) => { medalhas.avisosVistos(usuario, (req.body || {}).quantas); res.json({ ok: true }); }));
+// O som do soundboard toca direto entre os apps: o app avisa que tocou. Vale só em chamada com mais alguém.
+app.post('/servidores/:id/tocou-som', rota((req, res, usuario) => {
+  const servidor = repo.obter(req.params.id, usuario);
+  const eu = (presenca.get(servidor.id) || new Map()).get(usuario);
+  if (eu && eu.canalVoz && eu.ultimo > Date.now() - TTL_PRESENCA_MS && quantosNoCanal(servidor.id, eu.canalVoz, usuario) > 0) medalhas.som(usuario);
+  res.json({ ok: true });
+}));
+
+// Destaques da semana (esta e a passada) e a meta do mês.
+app.get('/servidores/:id/semana', rota((req, res, usuario) => {
+  const servidor = repo.obter(req.params.id, usuario);
+  conferirMeta(servidor, true); // antes de responder: se bateu agora, o aviso sai no chat
+  const membros = servidor.membros.map((m) => m.usuario);
+  const comNome = (s) => ({ ...s, destaques: s.destaques.map((d) => ({ ...d, nome: (servidor.membros.find((m) => m.usuario === d.usuario) || {}).nome || '?', avatar: avatarConhecido(d.usuario) })) });
+  res.json({ esta: comNome(medalhas.semana(membros, 0)), passada: comNome(medalhas.semana(membros, 1)), meta: medalhas.meta(membros) });
+}));
+
+// ---- Pioneiros: o servidor sugere por ordem de entrada e o administrador confirma ----
+app.get('/admin/pioneiros', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const datas = new Map();
+  const ver = (u, t) => { if (u && t > 0 && (!datas.has(u) || t < datas.get(u))) datas.set(u, t); };
+  for (const s of repo.listarTodos()) for (const m of repo.servidorPorId(s.id).membros) ver(m.usuario, m.entrouEm);
+  for (const [u, p] of estatisticas.todas()) ver(u, p.desde);
+  const sugestao = [...datas].filter(([, t]) => t < conquistas.PIONEIRO_ATE)
+    .sort((a, b) => Number(acesso.ehAdmin(b[0])) - Number(acesso.ehAdmin(a[0])) || a[1] - b[1]).slice(0, 200)
+    .map(([u, desde]) => ({ usuario: u, nome: nomeEAvatar(u).nome || u, desde }));
+  res.json({ confirmados: medalhas.pioneiros().map((x) => ({ ...x, nome: nomeEAvatar(x.usuario).nome || x.usuario })), sugestao, ate: conquistas.PIONEIRO_ATE });
+}));
+app.post('/admin/pioneiros', rota((req, res, usuario) => {
+  exigirAdmin(usuario);
+  const lista = (req.body || {}).usuarios;
+  if (!Array.isArray(lista) || lista.length > 200 || new Set(lista).size !== lista.length) throw new ErroRegra(400, 'Lista inválida.');
+  const ids = lista.map(idPessoa);
+  medalhas.definirPioneiros(ids);
+  cacheConquistas.clear();
+  auditar(usuario, 'pioneiros', '', `${ids.length} pessoas`);
+  res.json({ confirmados: medalhas.pioneiros() });
 }));
 
 // ---- Prévia de links (o servidor abre a página; veja previa.js) ----
@@ -1540,11 +1745,13 @@ app.get('/dm/:outro/mensagens', rota((req, res, usuario, sessao) => {
 app.post('/dm/:outro/mensagens', rota((req, res, usuario, sessao) => {
   exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
   exigirRitmo(usuario);
+  exigirEmote(usuario, (req.body || {}).texto, 3);
   const msg = conversas.enviar(chaveDm(usuario, req.params.outro), {
     usuario, nome: nomeDoAutor(req, sessao, usuario), avatar: sessao.perfil.avatar || '', texto: (req.body || {}).texto,
   });
   metricas.contar('msgDm');
   estatisticas.contarMensagem(usuario);
+  medalhas.mensagem(usuario);
   res.status(201).json({ mensagem: mensagemPublica(msg) });
   avisarDm(usuario, req.params.outro, msg);
 }));
@@ -1562,6 +1769,7 @@ app.get('/dm/:outro/mensagens/:seq/imagem', rota((req, res, usuario, sessao) => 
 
 app.patch('/dm/:outro/mensagens/:seq', rota((req, res, usuario, sessao) => {
   exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
+  exigirEmote(usuario, (req.body || {}).texto, 3);
   const msg = conversas.editar(chaveDm(usuario, req.params.outro), inteiro(req.params.seq), usuario, (req.body || {}).texto);
   metricas.contar('msgEditadas');
   res.json({ mensagem: mensagemPublica(msg) });
@@ -1570,9 +1778,10 @@ app.patch('/dm/:outro/mensagens/:seq', rota((req, res, usuario, sessao) => {
 app.post('/dm/:outro/mensagens/:seq/reacao', rota((req, res, usuario, sessao) => {
   exigirSessao(sessao); exigirAmigo(usuario, req.params.outro);
   exigirRitmo(usuario);
+  exigirReacao(chaveDm(usuario, req.params.outro), inteiro(req.params.seq), usuario, (req.body || {}).emoji);
   const msg = conversas.reagir(chaveDm(usuario, req.params.outro), inteiro(req.params.seq), usuario, (req.body || {}).emoji);
   metricas.contar('reacoes');
-  if ((msg.reacoes && msg.reacoes[(req.body || {}).emoji] || []).includes(usuario)) estatisticas.contarReacao(usuario);
+  if ((msg.reacoes && msg.reacoes[(req.body || {}).emoji] || []).includes(usuario)) { estatisticas.contarReacao(usuario); medalhas.reacao(usuario, `${chaveDm(usuario, req.params.outro)}#${msg.seq}`); }
   res.json({ mensagem: mensagemPublica(msg) });
 }));
 

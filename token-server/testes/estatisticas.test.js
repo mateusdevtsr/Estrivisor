@@ -141,7 +141,7 @@ test('conquistas: ganha ao bater a meta e mostra o progresso', () => {
   assert.strictEqual(por.novato.ganha, true);
   assert.strictEqual(por.tagarela.ganha, false); assert.strictEqual(por.tagarela.valor, 150);
   assert.strictEqual(por.inseparaveis.ganha, true);
-  assert.strictEqual(avaliar({ ...base, msgs: 99999 }).find((c) => c.id === 'tagarela').valor, 300, 'progresso nunca passa da meta');
+  assert.strictEqual(avaliar({ ...base, msgs: 99999 }).find((c) => c.id === 'tagarela').valor, 5000, 'progresso nunca passa da meta');
   assert.strictEqual(new Set(LISTA.map((c) => c.id)).size, LISTA.length);
 });
 

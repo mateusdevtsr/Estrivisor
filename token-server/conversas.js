@@ -15,6 +15,7 @@ const MAX_MENSAGENS = 1000;   // por conversa
 const MAX_TEXTO = 2000;
 const GRAVAR_APOS_MS = 1500;
 // Reações: só estes emojis (uma lista fixa evita texto estranho escondido numa "reação").
+const { emoteDoCodigo } = require('./conquistas');
 const EMOJIS_REACAO = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👀', '💀', '😡', '✅'];
 const MAX_REACOES_DIFERENTES = 10; // por mensagem
 const MAX_IMAGENS_CONVERSA = 100;  // por conversa: passando disso, as mais antigas ficam só na versão compacta
@@ -73,12 +74,14 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
   }
 
   // "imagem" = { id, tipo, bytes } já guardada pelo imagensservidor; com imagem, o texto pode ficar vazio (legenda).
-  function enviar(chave, { usuario, nome, avatar, texto, imagem = null }) {
+  // "medalha" = { id, nivel, usuario }: aviso do Estrivisor de que alguém ganhou uma medalha.
+  function enviar(chave, { usuario, nome, avatar, texto, imagem = null, medalha = null }) {
     const t = limparMensagem(texto);
     if (!t.trim() && !imagem) throw new ErroConversa(400, 'Escreva alguma coisa.');
     const c = dados.conversas[chave] || (dados.conversas[chave] = { seq: 0, msgs: [] });
     c.seq++;
     const msg = { seq: c.seq, usuario, nome: String(nome || '').slice(0, 40), avatar: avatar || '', texto: t, ts: agora() };
+    if (medalha) msg.medalha = { id: medalha.id, nivel: medalha.nivel, usuario: medalha.usuario };
     if (imagem) {
       msg.imagem = { id: imagem.id, tipo: imagem.tipo, bytes: imagem.bytes };
       if (imagem.w && imagem.h) { msg.imagem.w = imagem.w; msg.imagem.h = imagem.h; } // tamanho em pixels (o app usa pra reservar o espaço)
@@ -144,7 +147,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
 
   // Liga/desliga a reação da pessoa. Devolve a mensagem atualizada.
   function reagir(chave, seq, usuario, emoji) {
-    if (!EMOJIS_REACAO.includes(emoji)) throw new ErroConversa(400, 'Reação inválida.');
+    if (!EMOJIS_REACAO.includes(emoji) && !emoteDoCodigo(emoji)) throw new ErroConversa(400, 'Reação inválida.');
     const c = conversa(chave);
     const msg = c && c.msgs.find((m) => m.seq === seq);
     if (!msg) throw new ErroConversa(404, 'Mensagem não encontrada.');
@@ -215,7 +218,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     for (const [chave, c] of Object.entries(dados.conversas)) {
       const antes = c.msgs.length;
       soltarImagens(chave, c.msgs.filter((m) => m.usuario === usuario));
-      c.msgs = c.msgs.filter((m) => m.usuario !== usuario);
+      c.msgs = c.msgs.filter((m) => m.usuario !== usuario && !(m.medalha && m.medalha.usuario === usuario));
       n += antes - c.msgs.length;
       for (const m of c.msgs) tirarReacoesDe(m, usuario);
     }
@@ -234,6 +237,12 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
   function percorrer(fn) {
     for (const [chave, c] of Object.entries(dados.conversas)) for (const m of c.msgs) fn(chave, m.ts);
   }
+  // As últimas mensagens de PESSOAS (sem os avisos de medalha), da mais nova para a mais antiga. Só quem e quando.
+  function ultimasDePessoas(chave, n) {
+    const c = conversa(chave); const saida = [];
+    for (let i = c ? c.msgs.length - 1 : -1; i >= 0 && saida.length < n; i--) if (!c.msgs[i].medalha) saida.push({ usuario: c.msgs[i].usuario, ts: c.msgs[i].ts });
+    return saida;
+  }
   // enviadas = soma dos números de sequência (conta também as que já saíram do limite por conversa).
   function totais() {
     let enviadas = 0; let guardadas = 0; let conversasCanal = 0; let conversasDm = 0;
@@ -245,7 +254,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     return { enviadas, guardadas, conversasCanal, conversasDm };
   }
 
-  return { resumoPorPrefixo, enviar, mensagem, listar, editar, apagar, reagir, contexto, ultimaSeq, apagarConversa, apagarPrefixo, exportarDe, apagarDe, gravarAgora, percorrer, totais };
+  return { resumoPorPrefixo, enviar, mensagem, listar, editar, apagar, reagir, contexto, ultimaSeq, apagarConversa, apagarPrefixo, exportarDe, apagarDe, gravarAgora, percorrer, totais, ultimasDePessoas };
 }
 
 module.exports = { criarConversas, ErroConversa, MAX_MENSAGENS, MAX_TEXTO, MAX_IMAGENS_CONVERSA, EMOJIS_REACAO };

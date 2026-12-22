@@ -6,6 +6,8 @@
 (function (raiz) {
   // Tem que ser igual à lista do servidor (token-server/conversas.js): ele recusa qualquer outra.
   const EMOJIS_REACAO = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👀', '💀', '😡', '✅'];
+  // Emotes de medalha: ":est-nome:" (só quem ganhou pode usar; o servidor confere).
+  const RE_EMOTE = /^:est-[a-z]{1,12}:$/;
   const MAX_STATUS = 60;
   const PERIGOSOS = /[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩﻿]/g;
 
@@ -18,9 +20,9 @@
   function resumoReacoes(reacoes, eu) {
     if (!reacoes || typeof reacoes !== 'object') return [];
     const saida = [];
-    for (const emoji of EMOJIS_REACAO) {
+    for (const emoji of [...EMOJIS_REACAO, ...Object.keys(reacoes).filter((k) => RE_EMOTE.test(k)).slice(0, 10)]) {
       const lista = Array.isArray(reacoes[emoji]) ? reacoes[emoji].filter((u) => typeof u === 'string') : [];
-      if (lista.length) saida.push({ emoji, qtd: lista.length, minha: lista.includes(eu) });
+      if (lista.length) saida.push({ emoji, qtd: lista.length, minha: lista.includes(eu), quem: lista });
     }
     return saida;
   }

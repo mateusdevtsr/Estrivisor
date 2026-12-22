@@ -504,6 +504,7 @@
         .campo-mensagem-linha textarea { flex: 1; min-width: 0; }
         .btn-anexar-imagem { flex-shrink: 0; width: 42px; height: 42px; padding: 0; border-radius: 10px; background: #1b1e23; border: 1px solid var(--borda); font-size: 18px; }
         .btn-anexar-imagem:hover { filter: brightness(1.25); }
+        .btn-emote { display: flex; align-items: center; justify-content: center; } .btn-emote[hidden] { display: none; }
         .anexo-pendente { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px 10px; background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; }
         .anexo-pendente[hidden] { display: none; }
         .anexo-pendente img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: #111; }
@@ -1002,7 +1003,115 @@
         .item-membro .selos-voz { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
         .item-membro .legenda-status { font-size: 10.5px; color: var(--texto-fraco); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
         .perfil-topo { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-        .perfil-avatar { width: 56px; height: 56px; font-size: 22px; }
+        .perfil-avatar { width: 76px; height: 76px; font-size: 30px; }
+        .perfil-topo { flex-shrink: 0; min-height: 112px; padding: 0 12px 0 22px; }
+        .perfil-quem { flex: 1; min-width: 0; margin-left: 18px; }
+        .perfil-titulo { font-size: 14px; font-weight: 600; }
+        .perfil-titulo:empty { display: none; }
+        .perfil-titulo.fundador { color: #f7d272; }
+        .perfil-titulo.pioneiro { color: #ff8a8a; }
+        .perfil-medalhao { flex-shrink: 0; margin-right: 10px; }
+        .perfil-medalhao:empty { display: none; }
+        .perfil-fundador .perfil-topo { background: #1a0b0f; border: 1px solid #4a1d25; border-radius: var(--raio-grande); padding: 14px 18px 14px 28px; color: #fff; }
+        .perfil-fundador .perfil-desde { color: #c9b3b6; }
+        #tela-perfil .cartao-largo, #tela-medalhas .cartao-largo, #tela-semana .cartao-largo { width: min(680px, 94vw); max-width: min(680px, 94vw); }
+        #tela-medalhas { z-index: 3005; }
+        .md { display: block; flex-shrink: 0; }
+        .md-falta { filter: grayscale(1) brightness(.6); opacity: .55; }
+        .medalha, .emote, .selo-nome { display: inline-flex; flex-shrink: 0; line-height: 0; }
+        .com-moldura { position: relative; border-radius: 50% !important; overflow: visible !important; }
+        .moldura-foto { position: absolute; left: -30.5%; top: -30.5%; width: 161%; height: 161%; pointer-events: none; overflow: visible; }
+        .nome-cor-fundador { color: #f7d272 !important; font-weight: 600; } .nome-cor-cristal { color: #bfe9ff !important; font-weight: 600; } .nome-cor-champanhe { color: #f1dcc0 !important; font-weight: 600; }
+        #btn-semana { margin-left: auto; background: none; color: var(--texto-fraco); padding: 0 14px; } #btn-semana:hover { color: var(--texto); } #btn-semana[hidden] { display: none; }
+        .semana-dias { margin-top: 8px; }
+        .semana-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+        .semana-cartao { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; text-align: center; background: var(--painel2); border: 1px solid var(--borda); border-radius: var(--raio-grande); }
+        .semana-titulo { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--texto-fraco); margin-bottom: 4px; }
+        .semana-cartao .avatar-participante { width: 54px; height: 54px; font-size: 21px; margin: 20px 0 18px; }
+        .semana-valor { font-size: 18px; font-weight: 700; color: var(--acento); }
+        .cores-nome { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; } .cores-nome .cartao-medalha { padding: 12px 8px !important; } .cores-nome .amostra-nome { font-size: 15px; }
+        .sem-medalha { height: 60px; display: flex; align-items: center; font-size: 22px; color: var(--texto-fraco); }
+        .icone-canal.sala-cheia { opacity: 1 !important; margin: -5px 0 -5px -4px; line-height: 0; }
+        .mensagem-chat .avatar-mensagem.com-moldura { overflow: visible; transform: scale(.84); }
+        /* Animações: só ao passar o mouse, ao falar e no perfil. "medalhas-paradas" (Aparência) e o "reduzir movimento" do sistema desligam. */
+        body:not(.medalhas-paradas) :is(.item-membro:hover, .mensagem-chat:hover, .falando, .perfil-topo, .molduras .cartao-medalha:hover, .semana-cartao) .moldura-foto { transform-origin: center; animation: mold-brilho 2.2s ease-in-out infinite; }
+        body:not(.medalhas-paradas) :is(.item-membro:hover, .mensagem-chat:hover, .falando, .perfil-topo, .molduras .cartao-medalha:hover, .semana-cartao) :is(.moldura-lendaria, .moldura-cinema, .moldura-madrugada) { animation: mold-gira 14s linear infinite; }
+        body:not(.medalhas-paradas) :is(.item-membro:hover, .mensagem-chat:hover, .falando, .perfil-topo, .molduras .cartao-medalha:hover, .semana-cartao) :is(.moldura-brasa) { animation: mold-fogo .9s ease-in-out infinite alternate; }
+        body:not(.medalhas-paradas) :is(.item-membro:hover, .mensagem-chat:hover, .falando, .perfil-topo, .molduras .cartao-medalha:hover, .semana-cartao) :is(.moldura-noar, .moldura-dupla) { animation: mold-pulsa 1.3s ease-in-out infinite; }
+        @keyframes mold-brilho { 50% { filter: brightness(1.35) drop-shadow(0 0 4px rgba(255, 205, 90, .7)); } }
+        @keyframes mold-gira { to { transform: rotate(360deg); } }
+        @keyframes mold-fogo { from { transform: scale(.98); filter: brightness(1); } to { transform: scale(1.05) translateY(-1%); filter: brightness(1.3); } }
+        @keyframes mold-pulsa { 40% { transform: scale(1.06); } }
+        .perfil-fundador .perfil-medalhao { position: relative; }
+        .perfil-fundador .perfil-medalhao::after { content: ''; position: absolute; inset: 15%; border-radius: 50%; pointer-events: none; background: linear-gradient(115deg, transparent 42%, rgba(255,255,255,.65) 50%, transparent 58%) 150% 0 / 300% 100% no-repeat; }
+        body:not(.medalhas-paradas) .perfil-fundador .perfil-medalhao::after { animation: ouro-brilha 4.5s ease-in-out infinite; }
+        @keyframes ouro-brilha { 0%, 55% { background-position: 150% 0; } 85%, 100% { background-position: -50% 0; } }
+        body:not(.medalhas-paradas) .vivo .emote .md { animation: emote-pula 1.6s ease-in-out infinite; }
+        body.medalhas-paradas :is(.emote, .emote .md, .cartao-ganhou) { animation: none !important; }
+        .item-membro .linha-nome .selo-nome, .item-membro .fila-medalhas, .item-membro .fila-medalhas .medalha { overflow: visible; }
+        .fila-medalhas { display: inline-flex; gap: 3px; }
+        .linha-cargos:has(.fila-medalhas) { overflow: visible !important; margin-left: -4px; }
+        /* espaço para a moldura não encostar no nome */
+        #lista-online .item-membro, #lista-offline .item-membro { gap: 15px; padding: 8px 6px 8px 13px; }
+        #lista-online .avatar-participante, #lista-offline .avatar-participante { width: 32px; height: 32px; font-size: 13px; }
+        .medalhas-cab { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 8px; font-size: 14px; }
+        .medalhas-cab span { font-size: 12px; color: var(--texto-fraco); }
+        .medalhas-cab button { margin-left: auto; padding: 6px 12px; font-size: 12.5px; }
+        .vitrine { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 14px 8px 12px; background: var(--campo); border: 1px solid var(--borda); border-radius: var(--raio-grande); }
+        .vitrine > .perfil-vazio { grid-column: 1 / -1; text-align: center; }
+        .cartao-medalha { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 2px; text-align: center; background: none; border: 1px solid transparent; border-radius: 8px; color: var(--texto); font-weight: 400; }
+        .cartao-medalha b { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+        .cartao-medalha .nivel { font-size: 11.5px; color: var(--texto-fraco); line-height: 1.25; }
+        .cartao-medalha .nivel.n1 { color: #d9946a; } .cartao-medalha .nivel.n2 { color: #c9d1da; } .cartao-medalha .nivel.n3 { color: #f2c14e; }
+        .cartao-medalha.falta b { color: var(--texto-fraco); }
+        .cartao-medalha.falta .emote, .cartao-medalha.falta > .medalha .md:not(.md-falta), .cartao-medalha.falta .avatar-participante { filter: grayscale(1); opacity: .5; }
+        /* botões discretos dentro das janelas do perfil (o padrão delas é o botão cheio, na cor de destaque) */
+        #tela-perfil .medalhas-cab button, #tela-perfil .ver-medalhas, #tela-medalhas #medalhas-fechar, #tela-semana #semana-fechar, #tela-medalhas .medalhas-abas button, #tela-semana .medalhas-abas button { background: var(--botao); color: var(--texto); border: none; }
+        #tela-perfil .medalhas-cab button:hover, #tela-perfil .ver-medalhas:hover, #medalhas-fechar:hover, .medalhas-abas button:hover { filter: brightness(1.2); }
+        #tela-semana .medalhas-abas button.ativa, #tela-medalhas .medalhas-abas button.ativa { background: var(--sinal); color: var(--sobre-sinal); }
+        #tela-medalhas button.cartao-medalha { background: none; color: var(--texto); border: 1px solid transparent; padding: 6px 2px; font-weight: 400; }
+        #tela-medalhas button.cartao-medalha:hover { background: rgba(255,255,255,0.05); }
+        #tela-medalhas button.cartao-medalha.usando { border-color: var(--sinal); background: rgba(255,255,255,0.03); }
+        .cartao-medalha .ordem { position: absolute; top: 4px; right: 6px; min-width: 19px; height: 19px; line-height: 19px; border-radius: 10px; background: var(--sinal); color: var(--sobre-sinal); font-size: 11.5px; font-weight: 700; }
+        .medalhas-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px 4px; }
+        .medalhas-grade.molduras { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 10px; margin-top: 12px; }
+        .medalhas-grade.molduras .avatar-participante { width: 58px; height: 58px; font-size: 23px; margin: 20px 0 18px; }
+        .medalhas-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+        .medalhas-abas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+        .medalhas-abas button { padding: 7px 13px; border-radius: 16px; font-size: 12.5px; }
+        .secretas-dica { margin-top: 14px; }
+        .ver-medalhas { width: 100%; margin-top: 14px; padding: 11px; }
+        .quase-la { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 6px; background: var(--painel2); border: 1px solid var(--borda); border-radius: 8px; }
+        .quase-la-texto { flex: 1; min-width: 0; }
+        .quase-la-cab { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+        .quase-la-cab span { color: var(--texto-fraco); font-size: 12px; }
+        .quase-la .barra { height: 6px; margin-top: 7px; border-radius: 3px; background: var(--borda); overflow: hidden; }
+        .quase-la .barra i { display: block; height: 100%; background: var(--sinal); }
+        .cartao-ganhou { position: fixed; right: 20px; top: 66px; z-index: 3300; display: flex; align-items: center; gap: 14px; width: min(350px, calc(100vw - 40px)); padding: 14px 16px; text-align: left; background: #1c2026; color: #e8eaed; border: 1px solid #3a4048; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); animation: ganhou-entra .35s ease-out; }
+        .cartao-ganhou.n3 { border-color: #a8803a; } .cartao-ganhou.n2 { border-color: #7f8a97; } .cartao-ganhou.n1 { border-color: #83472a; } .cartao-ganhou.ns { border-color: #6a4fc0; }
+        .cartao-ganhou-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-weight: 400; font-size: 12.5px; color: #aab1ba; }
+        .cartao-ganhou-texto b { font-size: 17px; color: #fff; }
+        .cartao-ganhou-texto .de { font-size: 12px; font-weight: 600; color: #f2c14e; } .cartao-ganhou.n2 .de { color: #c9d1da; } .cartao-ganhou.n1 .de { color: #d9946a; } .cartao-ganhou.ns .de { color: #b79bff; }
+        @keyframes ganhou-entra { from { transform: translateX(40px); opacity: 0; } }
+        /* tela estreita (celular) */
+        @media (max-width: 560px) {
+            .perfil-topo, .perfil-fundador .perfil-topo { flex-direction: column; text-align: center; gap: 4px; padding: 26px 12px 14px; }
+            .perfil-quem { margin: 14px 0 0; flex: none; }
+            .perfil-medalhao { margin: 4px 0 0; }
+            .vitrine { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .perfil-grade { grid-template-columns: repeat(2, 1fr); }
+            .medalhas-grade { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .semana-grade { grid-template-columns: 1fr; }
+            .medalhas-grade.molduras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        .linha-medalha { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin: 8px 0; background: var(--painel); border: 1px solid var(--borda); border-radius: 8px; font-size: 13.5px; }
+        .linha-medalha .texto-medalha { flex: 1; min-width: 0; }
+        .linha-medalha .tirar-medalha { background: none; padding: 2px 7px; opacity: 0; } .linha-medalha:hover .tirar-medalha, .linha-medalha .tirar-medalha:focus-visible { opacity: .7; }
+        .cabecalho-mensagem .selo-nome { margin: -4px 0 -4px -3px; align-self: center; }
+        .texto-mensagem > .emote { padding: 4px 0; animation: emote-pula .5s ease-out 2; }
+        .emote:hover .md { animation: emote-pula .5s ease-out; }
+        @keyframes emote-pula { 40% { transform: translateY(-9%) rotate(-5deg); } 70% { transform: translateY(0) rotate(4deg); } }
+        .seletor-reacao .com-emote { display: flex; justify-content: center; padding: 3px; } .seletor-reacao .com-emote.primeiro { grid-column: 1; }
         .perfil-nome { font-size: 18px; font-weight: 800; }
         .perfil-desde, .perfil-vazio { font-size: 12px; color: var(--texto-fraco); }
         .perfil-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
@@ -1359,6 +1468,7 @@
         <div class="coluna-membros">
             <div class="abas-direita">
                 <button class="aba-direita ativa" data-aba="membros">👥 Membros</button>
+                <button id="btn-semana" type="button" hidden title="Destaques da semana e meta do grupo" aria-label="Destaques da semana e meta do grupo"><svg class="ico-linha" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4.500a3.500 3.500 0 0 0 3.700 4M16 6h3.500a3.500 3.500 0 0 1-3.700 4M12 14v3M8.500 20h7M10 17h4v3h-4z"/></svg></button>
             </div>
 
             <div class="conteudo-aba" id="aba-membros">
@@ -1680,6 +1790,10 @@
                     <div class="lista-layouts" id="lista-layouts"></div>
                 </div>
                 <div class="cfg-grupo">
+                    <div class="cfg-grupo-titulo">Medalhas e emotes</div>
+                    <label class="cfg-check"><input type="checkbox" id="check-animar-medalhas"> Animar molduras e emotes</label>
+                </div>
+                <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Tema e cores</div>
                     <div class="lista-temas" id="lista-temas"></div>
                     <div class="cfg-rotulo">Cores próprias (mexer em uma vira o tema "Personalizado")</div>
@@ -1782,6 +1896,7 @@
                     <button class="adm-aba" data-aba="aovivo" data-so-admin="1">Ao vivo</button>
                     <button class="adm-aba" data-aba="avisos" data-so-admin="1">Aviso geral</button>
                     <button class="adm-aba" data-aba="chaves" data-so-admin="1">Chaves</button>
+                    <button class="adm-aba" data-aba="pioneiros" data-so-admin="1">Pioneiros</button>
                     <button class="adm-aba" data-aba="espaco" data-so-admin="1">Espaço</button>
                     <button class="adm-aba" data-aba="sistema" data-so-admin="1">Sistema</button>
                     <button class="adm-aba" data-aba="historico">Histórico</button>
@@ -1851,7 +1966,8 @@
         <div class="cartao-login cartao-largo">
             <div class="perfil-topo">
                 <span class="avatar-participante perfil-avatar" id="perfil-avatar"></span>
-                <div class="perfil-quem"><div class="perfil-nome" id="perfil-nome"></div><div class="perfil-desde" id="perfil-desde"></div></div>
+                <div class="perfil-quem"><div class="perfil-nome" id="perfil-nome"></div><div class="perfil-titulo" id="perfil-titulo"></div><div class="perfil-desde" id="perfil-desde"></div></div>
+                <span class="perfil-medalhao" id="perfil-medalhao"></span>
             </div>
             <!-- Está transmitindo a tela: a transmissão (ao vivo, se você está na mesma chamada) ou uma prévia -->
             <div id="perfil-previa" class="perfil-previa" style="display:none;"></div>
@@ -1869,6 +1985,20 @@
             <div class="titulo-modal" id="adm-detalhe-titulo"></div>
             <div id="adm-detalhe-corpo" class="adm-detalhe-corpo"></div>
             <div class="perfil-botoes"><button id="adm-detalhe-fechar" type="button">Fechar</button></div>
+        </div>
+    </div>
+    <!-- Todas as medalhas, molduras e emotes (abre por cima do perfil) -->
+    <div id="tela-medalhas" class="tela-login" role="dialog" aria-modal="true" aria-labelledby="medalhas-titulo">
+        <div class="cartao-login cartao-largo">
+            <div class="medalhas-topo"><div><div class="titulo-modal" id="medalhas-titulo"></div><div class="perfil-vazio" id="medalhas-sub"></div></div><button id="medalhas-fechar" type="button">Fechar</button></div>
+            <div class="medalhas-abas" id="medalhas-abas"></div>
+            <div id="medalhas-corpo"></div>
+        </div>
+    </div>
+    <div id="tela-semana" class="tela-login" role="dialog" aria-modal="true" aria-labelledby="semana-titulo">
+        <div class="cartao-login cartao-largo">
+            <div class="medalhas-topo"><div class="titulo-modal" id="semana-titulo">Destaques da semana</div><button id="semana-fechar" type="button">Fechar</button></div>
+            <div id="semana-corpo"></div>
         </div>
     </div>
     <div id="tela-resumo" class="tela-login" role="dialog" aria-modal="true">
@@ -2079,6 +2209,7 @@
     <script src="./modulos/desenho.js"></script>
     <script src="./modulos/social.js"></script>
     <script src="./modulos/perfil.js"></script>
+    <script src="./modulos/medalhas.js"></script>
     <script src="./modulos/somboard.js"></script>
     <script src="./modulos/cinema.js"></script>
     <script src="./modulos/imagens.js"></script>

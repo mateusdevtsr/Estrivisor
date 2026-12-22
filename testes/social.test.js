@@ -22,7 +22,7 @@ test('status: limpa caracteres estranhos e corta no limite', () => {
 
 test('resumo das reações marca as minhas e ignora lixo', () => {
   const r = S.resumoReacoes({ '🔥': ['a', 'b'], '👍': ['eu'], 'x': ['a'], '😂': 'oi' }, 'eu');
-  assert.deepStrictEqual(r, [{ emoji: '👍', qtd: 1, minha: true }, { emoji: '🔥', qtd: 2, minha: false }]);
+  assert.deepStrictEqual(r, [{ emoji: '👍', qtd: 1, minha: true, quem: ['eu'] }, { emoji: '🔥', qtd: 2, minha: false, quem: ['a', 'b'] }]);
   assert.deepStrictEqual(S.resumoReacoes(undefined, 'eu'), []);
   assert.notStrictEqual(S.assinaturaReacoes({ '🔥': ['a'] }), S.assinaturaReacoes({ '🔥': ['a', 'b'] }));
 });

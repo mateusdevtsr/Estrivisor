@@ -44,7 +44,15 @@
         id: texto(c && c.id, 30), icone: texto(c && c.icone, 8), titulo: texto(c && c.titulo, 40), desc: texto(c && c.desc, 120),
         unidade: c && c.unidade === 'tempo' ? 'tempo' : (c && c.unidade === 'dias' ? 'dias' : 'n'),
         meta: Math.max(1, inteiro(c && c.meta)), valor: inteiro(c && c.valor), ganha: !!(c && c.ganha),
+        nivel: Math.min(3, inteiro(c && c.nivel)), niveis: inteiro(c && c.niveis), grupo: texto(c && c.grupo, 10), proxima: texto(c && c.proxima, 120),
       })).filter((c) => c.id && c.titulo),
+      // Só no servidor novo (com medalhas de níveis). No antigo, "novo" fica falso e o app mostra o perfil de antes.
+      novo: Array.isArray(d.secretas),
+      secretas: (Array.isArray(d.secretas) ? d.secretas : []).slice(0, 40).map((s) => ({ id: texto(s && s.id, 20), titulo: texto(s && s.titulo, 40), desc: texto(s && s.desc, 120) })).filter((s) => s.id && s.titulo),
+      temporada: (Array.isArray(d.temporada) ? d.temporada : []).slice(0, 20).map((t) => ({ id: texto(t && t.id, 20), titulo: texto(t && t.titulo, 40), desc: texto(t && t.desc, 120), quando: texto(t && t.quando, 60), vezes: (Array.isArray(t && t.vezes) ? t.vezes : []).map((v) => texto(v, 7)).filter((v) => /^\d{4}(-\d{2})?$/.test(v)) })).filter((t) => t.id && t.titulo),
+      cor: texto(d.cor, 12), destaque: texto(d.destaque, 20),
+      totalSecretas: Math.min(99, inteiro(d.totalSecretas)), pioneiro: inteiro(d.pioneiro), fundador: d.fundador === true,
+      moldura: texto(d.moldura, 20), vitrine: (Array.isArray(d.vitrine) ? d.vitrine : []).slice(0, 5).map((v) => texto(v, 20)).filter(Boolean),
     };
   }
 
@@ -80,7 +88,23 @@
     return saida;
   }
 
-  const Perfil = { formatarDuracao, periodos, validarPerfil, validarResumo, manchetes, dataCurta };
+  // Destaques da semana e meta do mês (tempo em segundos).
+  function validarSemana(d) {
+    if (!d || typeof d !== 'object' || !d.meta) return null;
+    const dia = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : '');
+    const uma = (s) => ({ de: dia(s && s.de), ate: dia(s && s.ate), destaques: (Array.isArray(s && s.destaques) ? s.destaques : []).slice(0, 3).filter((x) => x && ['voz', 'tela', 'reacoes'].includes(x.tipo)).map((x) => ({ tipo: x.tipo, usuario: texto(x.usuario, 100), nome: texto(x.nome, 40) || '?', avatar: typeof x.avatar === 'string' ? x.avatar : '', valor: inteiro(x.valor) })) });
+    const mes = /^\d{4}-(\d{2})$/.exec(String(d.meta.mes));
+    return { esta: uma(d.esta), passada: uma(d.passada), meta: { nomeMes: mes ? MESES[Number(mes[1]) - 1] || '' : '', feito: inteiro(d.meta.feito), alvo: Math.max(1, inteiro(d.meta.alvo)) } };
+  }
+  // "2026" -> "2026"; vários meses da meta -> "3 vezes".
+  function vezesPorExtenso(vezes) {
+    if (!vezes.length) return '';
+    if (vezes[0].length === 4) return vezes.join(', ');
+    if (vezes.length > 1) return vezes.length + ' vezes';
+    const [a, m] = vezes[0].split('-'); return `${(MESES[Number(m) - 1] || '').slice(0, 3)}/${a}`;
+  }
+
+  const Perfil = { validarSemana, vezesPorExtenso, formatarDuracao, periodos, validarPerfil, validarResumo, manchetes, dataCurta };
   if (typeof module !== 'undefined' && module.exports) module.exports = Perfil;
   else raiz.Perfil = Perfil;
 })(typeof window !== 'undefined' ? window : globalThis);

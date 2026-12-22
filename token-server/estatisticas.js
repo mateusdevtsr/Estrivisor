@@ -67,7 +67,7 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
   function dia(p, t) {
     const d = diaDe(t);
     if (!seguro(p.dias, d)) {
-      p.dias[d] = { voz: 0, tela: 0, msgs: 0, reacoes: 0, j: {} };
+      p.dias[d] = { voz: 0, tela: 0, msgs: 0, reacoes: 0, va: 0, j: {} }; // va = voz com mais alguém (medalhas.js)
       const chaves = Object.keys(p.dias);
       if (chaves.length > MAX_DIAS) chaves.sort().slice(0, chaves.length - MAX_DIAS).forEach((k) => delete p.dias[k]);
     }
@@ -95,7 +95,8 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
     if (typeof privado === 'boolean' && (seguro(dados.pessoas, usuario) ? dados.pessoas[usuario].privado !== privado : privado)) {
       pessoa(usuario).privado = privado; marcarSujo();
     }
-    if (!voz) { sessao.delete(usuario); return; }
+    // Quem está em 2 servidores avisa os dois: só zera a sequência se saiu da chamada DESTE.
+    if (!voz) { if (ant && ant.voz) sessao.delete(usuario); return; }
     if (!ant || !ant.voz) return; // primeiro aviso na sala: ainda não sabe quanto tempo passou
     const dt = (t - ant.t) / 1000;
     if (dt <= 0 || dt > MAX_DT_S) { sessao.delete(usuario); return; }
@@ -202,7 +203,11 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
   }
   const intervalo = setInterval(faxina, 60000); if (intervalo.unref) intervalo.unref();
 
-  return { aviso, contarMensagem, contarReacao, resumoCompleto, resumoPeriodo, definirPrivado, ehPrivado, exportarDe, apagarDe, gravarAgora, diaDe };
+  // Para medalhas.js, que guarda as contagens dela dentro da mesma pessoa.
+  const lerPessoa = (u) => (seguro(dados.pessoas, u) ? dados.pessoas[u] : null);
+  const todas = () => Object.entries(dados.pessoas);
+
+  return { pessoaDe: pessoa, lerPessoa, todas, marcarSujo, aviso, contarMensagem, contarReacao, resumoCompleto, resumoPeriodo, definirPrivado, ehPrivado, exportarDe, apagarDe, gravarAgora, diaDe };
 }
 
-module.exports = { criarEstatisticas, limparJogo, diaDe };
+module.exports = { criarEstatisticas, limparJogo, diaDe, horaDe };
