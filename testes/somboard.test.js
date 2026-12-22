@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const S = require('../somboard');
+const S = require('../app/tela/modulos/somboard');
 
 test('arquivo: formato, tamanho e duração', () => {
   assert.strictEqual(S.problemaNoArquivo({ nome: 'buzina.mp3', tamanho: 50000 }, 2), '');

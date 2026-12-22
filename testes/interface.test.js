@@ -5,8 +5,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const raiz = path.join(__dirname, '..');
-const app = fs.readFileSync(path.join(raiz, 'estrivisor-app.js'), 'utf8');
-const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
+const app = fs.readFileSync(path.join(raiz, 'app/tela/estrivisor-app.js'), 'utf8');
+const html = fs.readFileSync(path.join(raiz, 'app/tela/index.html'), 'utf8');
 
 test('membros: botão no topo, escolha salva e some sozinha com a janela estreita (fora do celular)', () => {
   assert.match(html, /id="btn-membros-topo"/);

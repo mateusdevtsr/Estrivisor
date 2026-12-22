@@ -11,7 +11,10 @@ const flutuante = require('./flutuante');
 // Carrega o .env pelo caminho absoluto da pasta do app, não pela pasta
 // "atual" de execução — sem isso, o .env não é encontrado quando o app
 // está instalado (o diretório de trabalho muda dependendo do atalho).
-require('dotenv').config({ path: path.join(__dirname, '.env') });
+// Pastas do app: RAIZ (package.json, .env, nativo/), app/principal (este arquivo e os preloads) e app/tela (as páginas).
+const RAIZ = path.join(__dirname, '..', '..');
+const TELA = path.join(RAIZ, 'app', 'tela');
+require('dotenv').config({ path: path.join(RAIZ, '.env') });
 
 // Copia o nome e os canais salvos da pasta de dados da época em que o app
 // tinha outro nome ("Concord"). Roda antes do app abrir; se não houver nada
@@ -149,7 +152,7 @@ responder('definir-atividade-discord', (event, atividade) => {
 // (perto do relógio) — a conexão de voz, o chat e o status do Discord continuam ativos.
 // Pra fechar de verdade: ícone da bandeja > "Sair do Estrivisor".
 // ============================================================
-const CAMINHO_ICONE = path.join(__dirname, 'icone.png');
+const CAMINHO_ICONE = path.join(RAIZ, 'app', 'icone.png');
 let bandeja = null;
 let encerrando = false; // vira true quando o app está saindo DE VERDADE
 let configuracao = lerConfiguracao(app.getPath('userData'));
@@ -333,7 +336,7 @@ function createWindow() {
     fecharJanelaFlutuante(); // sem a janela principal não há sala para mostrar
     estadoFlutuante = flutuante.limparEstado(null);
   });
-  win.loadFile('index.html');
+  win.loadFile(path.join(TELA, 'index.html'));
 }
 
 // ============================================================
@@ -452,7 +455,7 @@ function criarJanelaFlutuante() {
   });
   janelaFlutuante = win;
   flutuantePronta = false;
-  win.loadFile('flutuante.html');
+  win.loadFile(path.join(TELA, 'flutuante', 'flutuante.html'));
 }
 
 // Onde a janela flutuante pode ficar: com o Estrivisor aberto em janela (não maximizado, nem
@@ -949,7 +952,7 @@ function capturaSom() {
   moduloSom = null;
   if (process.platform !== 'win32') return null;
   try {
-    let arquivo = path.join(__dirname, 'nativo', 'captura-som', 'captura_som.node');
+    let arquivo = path.join(RAIZ, 'nativo', 'captura-som', 'captura_som.node');
     arquivo = arquivo.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`); // no instalador fica fora do .asar
     const m = require(arquivo);
     if (m && typeof m.LoopbackCapture === 'function') moduloSom = m;
@@ -1132,7 +1135,7 @@ responder('mostrar-susto', (evento, dados) => {
   });
   j.on('closed', () => { if (janelaSusto === j) fecharSusto(); });
   setTimeout(() => { if (janelaSusto === j) fecharSusto(); }, 12000); // trava de segurança: nunca fica presa na tela
-  j.loadFile(path.join(__dirname, 'susto.html'));
+  j.loadFile(path.join(TELA, 'susto', 'susto.html'));
   return true;
 });
 ipcMain.handle('susto-fechar', (evento) => {

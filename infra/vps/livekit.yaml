@@ -1,0 +1,15 @@
+# LiveKit próprio do Estrivisor (roda na VPS; depois pode ir pro notebook sem mudar nada aqui).
+# As chaves NÃO ficam neste arquivo: vêm da variável LIVEKIT_KEYS (arquivo livekit.env).
+port: 7880
+bind_addresses:
+  - ""
+rtc:
+  tcp_port: 7881
+  udp_port: 7882          # uma única porta UDP para toda a mídia (simples de abrir no firewall)
+  use_external_ip: true   # descobre sozinho o IP público da máquina
+  # Ao migrar para o notebook: troque por  node_ip: <IP público de casa>
+room:
+  auto_create: true
+  empty_timeout: 300
+logging:
+  level: info

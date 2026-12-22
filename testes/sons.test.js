@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const S = require('../sons');
+const S = require('../app/tela/modulos/sons');
 
 test('todo evento tem nome, descrição e notas válidas', () => {
   assert.equal(new Set(S.IDS).size, S.IDS.length);
@@ -66,10 +67,9 @@ test('arquivos de som: tipo e tamanho', () => {
 });
 
 test('sons.js está no instalador e carregado antes do app; app usa todos os eventos', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.ok(pkg.build.files.includes('sons.js'));
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(vaiNoInstalador('app/tela/modulos/sons.js'));
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app/tela/index.html'), 'utf8');
   assert.ok(html.indexOf('sons.js') > 0 && html.indexOf('sons.js') < html.indexOf('estrivisor-app.js'));
-  const app = fs.readFileSync(path.join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app/tela/estrivisor-app.js'), 'utf8');
   for (const id of S.IDS) assert.ok(app.includes(`'${id}'`), 'sem uso no app: ' + id);
 });

@@ -1,10 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const R = require('../ruido');
-const { montar } = require('../ruido/montar');
+const R = require('../app/tela/modulos/ruido');
+const { montar } = require('../app/tela/ruido/montar');
 
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
@@ -25,12 +26,12 @@ test('limiarValido: lixo vira padrão e valores ficam entre 1 e 100', () => {
   assert.equal(R.limiarValido(33.6), 34);
 });
 
-test('pacote do filtro está atualizado (rode: node ruido/montar.js)', () => {
-  assert.equal(ler('ruido/ruido-pacote.js'), montar(path.join(raiz, 'ruido')));
+test('pacote do filtro está atualizado (rode: node app/tela/ruido/montar.js)', () => {
+  assert.equal(ler('app/tela/ruido/ruido-pacote.js'), montar(path.join(raiz, 'app/tela/ruido')));
 });
 
 test('o pacote não depende de import/export (blob não resolve caminhos)', () => {
-  const fonte = ler('ruido/ruido-pacote.js');
+  const fonte = ler('app/tela/ruido/ruido-pacote.js');
   const texto = JSON.parse(fonte.slice(fonte.indexOf('= ') + 2, fonte.lastIndexOf(';')));
   assert.ok(!/^\s*import\s/m.test(texto));
   assert.ok(!/^\s*export\s/m.test(texto));
@@ -38,10 +39,9 @@ test('o pacote não depende de import/export (blob não resolve caminhos)', () =
 });
 
 test('app instalado leva os arquivos do filtro e a página os carrega com a política de segurança certa', () => {
-  const pkg = JSON.parse(ler('package.json'));
-  for (const f of ['ruido.js', 'ruido/ruido-pacote.js']) assert.ok(pkg.build.files.includes(f), f);
-  const html = ler('index.html');
-  assert.ok(html.includes('./ruido/ruido-pacote.js') && html.includes('./ruido.js'));
+  for (const f of ['app/tela/modulos/ruido.js', 'app/tela/ruido/ruido-pacote.js']) assert.ok(vaiNoInstalador(f), f);
+  const html = ler('app/tela/index.html');
+  assert.ok(html.includes('./ruido/ruido-pacote.js') && html.includes('./modulos/ruido.js'));
   assert.ok(html.indexOf('ruido.js') < html.indexOf('estrivisor-app.js'));
   const csp = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
   const script = csp.split(';').map(s => s.trim()).find(s => s.startsWith('script-src'));
@@ -58,7 +58,7 @@ function criarProcessador() {
     sampleRate: 48000, Float32Array, Math, Promise, Error, String,
     createRNNWasmModuleSync: () => ({ ready: new Promise(() => {}) }) // nunca fica pronto: só a porta é testada
   };
-  const fonte = ler('ruido/ruido-worklet.js').replace("import criarModuloRnnoise from './rnnoise-sync.js';", 'const criarModuloRnnoise = createRNNWasmModuleSync;');
+  const fonte = ler('app/tela/ruido/ruido-worklet.js').replace("import criarModuloRnnoise from './rnnoise-sync.js';", 'const criarModuloRnnoise = createRNNWasmModuleSync;');
   vm.runInNewContext(fonte, ctx);
   return new Classe();
 }

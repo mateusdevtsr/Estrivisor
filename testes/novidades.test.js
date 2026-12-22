@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const N = require('../novidades');
+const N = require('../app/tela/modulos/novidades');
 
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
@@ -39,8 +40,28 @@ test('novidadesParaMostrar: só o que é depois da última vista, até a atual',
 });
 
 test('novidades.js está no instalador e carregado antes do app', () => {
-  assert.ok(JSON.parse(ler('package.json')).build.files.includes('novidades.js'));
-  const html = ler('index.html');
-  assert.ok(html.includes('./novidades.js'));
+  assert.ok(vaiNoInstalador('app/tela/modulos/novidades.js'));
+  const html = ler('app/tela/index.html');
+  assert.ok(html.includes('./modulos/novidades.js'));
   assert.ok(html.indexOf('novidades.js') < html.indexOf('estrivisor-app.js'));
+});
+
+test('instalador: toda página e todo script do app vão, e o que só serve pra montar fica de fora', () => {
+  const fs = require('fs'); const p = require('path');
+  const { RAIZ } = require('./apoio');
+  const fora = ['app/tela/ruido/montar.js', 'app/tela/ruido/rnnoise-sync.js', 'app/tela/ruido/ruido-worklet.js'];
+  const lista = fs.readdirSync(p.join(RAIZ, 'app'), { recursive: true, withFileTypes: true }).filter((d) => d.isFile())
+    .map((d) => p.relative(RAIZ, p.join(d.parentPath, d.name)).split(p.sep).join('/'));
+  assert.ok(lista.length > 30);
+  for (const f of lista) assert.equal(vaiNoInstalador(f), !fora.includes(f), f);
+  assert.ok(!lista.some((f) => /\.env|\.jks|\.pem|firebase-conta|google-services/.test(f)), 'segredo dentro de app/');
+  assert.ok(vaiNoInstalador('.env', { podeFaltar: true }));
+  // Todo script e estilo citado nas páginas existe.
+  for (const pagina of ['app/tela/index.html', 'app/tela/flutuante/flutuante.html', 'app/tela/susto/susto.html']) {
+    const html = fs.readFileSync(p.join(RAIZ, pagina), 'utf8');
+    for (const m of html.matchAll(/<(?:script|link)[^>]+(?:src|href)="([^"]+)"/g)) {
+      if (m[1].includes('node_modules')) { assert.ok(p.join(p.dirname(pagina), m[1]).split(p.sep).join('/').startsWith('node_modules/')); continue; }
+      assert.ok(fs.existsSync(p.join(RAIZ, p.dirname(pagina), m[1])), `${pagina}: ${m[1]}`);
+    }
+  }
 });

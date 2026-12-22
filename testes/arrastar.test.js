@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '..', 'app/tela/estrivisor-app.js'), 'utf8');
 
 function extrair(nome) {
   const m = new RegExp(`function ${nome}\\(dt\\) \\{([\\s\\S]*?)\\n\\}`).exec(app);

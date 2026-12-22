@@ -5,8 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-const app = fs.readFileSync(path.join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+const main = fs.readFileSync(path.join(__dirname, '..', 'app/principal/main.js'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '..', 'app/tela/estrivisor-app.js'), 'utf8');
 
 test('todo caminho que o app pede ao servidor é aceito pelo main.js', () => {
   const regex = new RegExp(/const CAMINHO_API = \/(.*)\/;/.exec(main)[1]);

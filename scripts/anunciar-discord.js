@@ -11,7 +11,7 @@
 // ============================================================
 'use strict';
 const path = require('path');
-const { NOVIDADES, compararVersoes } = require('../novidades.js');
+const { NOVIDADES, compararVersoes } = require('../app/tela/modulos/novidades.js');
 
 const SITE = 'https://estrivisor.com.br';
 const COR = 0xe5484d;

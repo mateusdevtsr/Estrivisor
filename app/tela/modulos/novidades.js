@@ -11,6 +11,12 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.16.6', titulo: 'Arrumação da casa',
+      itens: [
+        { i: '🧹', t: 'App organizado por dentro', d: 'Demos uma arrumada geral no Estrivisor pra facilitar as próximas novidades, e o instalador ficou um pouco menor. No uso não muda nada: suas configurações, temas e sons continuam como estavam.', c: 'Funciona sozinho.' },
+      ]
+    },
+    {
       versao: '3.16.5', titulo: 'Voz e tela atualizadas',
       itens: [
         { i: '🔧', t: 'Base da voz e da tela atualizada', d: 'A parte do app que cuida da voz e das transmissões de tela foi atualizada pra versão mais nova, com várias correções de estabilidade. As atualizações automáticas do app também ficaram mais seguras.', c: 'Funciona sozinho.' },

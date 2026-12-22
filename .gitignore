@@ -13,7 +13,13 @@ dados/
 *.corrompido-*
 
 # Configuração do LiveKit próprio da época antes do LiveKit Cloud (não é mais usada).
-livekit.yaml
+/livekit.yaml
+livekit.env
+
+# Chaves e contas que nunca podem subir.
+*.jks
+firebase-conta.json
+google-services.json
 
 # Sobras de arquivos extraídos/copiados.
 mnt/

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const P = require('../perfil');
+const P = require('../app/tela/modulos/perfil');
 
 test('duração em texto', () => {
   assert.strictEqual(P.formatarDuracao(0), '0 s');
@@ -50,6 +50,6 @@ test('resumo: manchetes só do que existe', () => {
 });
 
 test('perfil: sem foto vinda do servidor, usa a que o app já conhece de quem está online', () => {
-  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'app/tela/estrivisor-app.js'), 'utf8');
   assert.match(app, /urlAvatarSegura\(d\.perfil\.avatar\) \|\| urlAvatarSegura\(fotoConhecida\)/);
 });

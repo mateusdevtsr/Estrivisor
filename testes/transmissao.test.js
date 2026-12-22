@@ -6,8 +6,8 @@ const fs = require('fs');
 const path = require('path');
 
 const raiz = path.join(__dirname, '..');
-const app = fs.readFileSync(path.join(raiz, 'estrivisor-app.js'), 'utf8');
-const main = fs.readFileSync(path.join(raiz, 'main.js'), 'utf8');
+const app = fs.readFileSync(path.join(raiz, 'app/tela/estrivisor-app.js'), 'utf8');
+const main = fs.readFileSync(path.join(raiz, 'app/principal/main.js'), 'utf8');
 
 test('transmissão: não pausa quando o Windows diz que a janela "sumiu"', () => {
   assert.match(app, /adaptiveStream: \{ pixelDensity: 'screen', pauseVideoInBackground: false \}/);

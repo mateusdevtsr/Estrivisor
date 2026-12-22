@@ -1,0 +1,4 @@
+# HTTPS automático (Let's Encrypt) para o sinal do LiveKit.
+livekit.estrivisor.com.br {
+	reverse_proxy livekit:7880
+}

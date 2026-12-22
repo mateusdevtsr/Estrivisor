@@ -20,15 +20,34 @@ Uso restrito a maiores de 18 anos e a quem o administrador liberou.
   Só ele conhece as chaves do LiveKit e o Client Secret do Discord.
 - **Cloudflare Tunnel** (`cloudflared`): publica o servidor em HTTPS sem abrir porta no
   roteador e sem mostrar o IP de casa.
-- **LiveKit** (`vps/`): transporta a voz, o vídeo e a tela. Roda numa VPS com o Caddy na frente (HTTPS).
-- **App** (`main.js`, `preload.js`, `index.html`, `estrivisor-app.js`): o instalador que vai
+- **LiveKit** (`infra/vps/`): transporta a voz, o vídeo e a tela. Roda numa VPS com o Caddy na frente (HTTPS).
+- **App** (`app/`): o instalador que vai
   pros amigos. A sessão de login fica guardada criptografada pelo Windows.
 - **Site** (`Site/`): página de download, termos de uso e política de privacidade.
+
+## Onde fica cada coisa
+
+```
+app/principal/    processo principal: main.js, preloads, configuração, janela flutuante
+app/tela/         a tela: index.html e estrivisor-app.js
+  modulos/        regras de cada recurso (sons, perfil, cinema, novidades...)
+  flutuante/      janela flutuante       susto/  mensagem de susto
+  ruido/          supressão de ruído (se mexer, rode: node app/tela/ruido/montar.js)
+celular/          app Android (usa a mesma tela de app/tela)
+nativo/           captura de som do Windows
+token-server/     servidor
+infra/notebook/   docker-compose.yml, backup.sh e modelos dos .env do notebook
+infra/vps/        LiveKit e Caddy, e o script que prepara uma VPS nova
+Site/  testes/  scripts/
+```
+
+Tudo que estiver em `app/` vai para o instalador: nunca coloque segredo ali. Módulo novo em
+`app/tela/modulos/` precisa entrar no `index.html` e na lista do `celular/montar-www.js`.
 
 ## Configurar o servidor (uma vez, no computador que fica ligado)
 
 Precisa de: Docker (no Linux, Docker Engine + Compose), um domínio na Cloudflare, um app no
-Discord Developer Portal e o LiveKit rodando numa VPS (veja `vps/LEIA-ME-VPS.md`).
+Discord Developer Portal e o LiveKit rodando numa VPS (veja `infra/vps/LEIA-ME-VPS.md`).
 
 1. **Domínio na Cloudflare.** Compre um domínio pela própria Cloudflare (Domain Registration)
    ou, se ele for de outro lugar (ex.: registro.br), adicione o site na Cloudflare e troque os
@@ -37,9 +56,11 @@ Discord Developer Portal e o LiveKit rodando numa VPS (veja `vps/LEIA-ME-VPS.md`
    abra o seu app e vá em **OAuth2**:
    - em **Redirects**, adicione exatamente `http://127.0.0.1:53134/callback` e salve;
    - copie o **Client ID** e gere/copie o **Client Secret**.
-3. **Arquivos de configuração** (ficam só no computador do servidor; o `.gitignore` já impede de subir):
-   - copie `server.env.example` para `server.env` e preencha (LiveKit, `INVITE_KEY`, Discord, `ADMIN_DISCORD_IDS`);
-   - copie `tunnel.env.example` para `tunnel.env` (o token vem no passo 4).
+3. **Pasta do servidor.** Crie uma pasta (no notebook, `~/estrivisor`) e copie para ela a `token-server/` e o
+   conteúdo de `infra/notebook/`. O `docker-compose.yml` precisa ficar ao lado da `token-server/`.
+   **Arquivos de configuração** (ficam só no computador do servidor; o `.gitignore` já impede de subir):
+   - copie `infra/notebook/server.env.example` para `server.env` e preencha (LiveKit, `INVITE_KEY`, Discord, `ADMIN_DISCORD_IDS`);
+   - copie `infra/notebook/tunnel.env.example` para `tunnel.env` (o token vem no passo 4).
 4. **Túnel.** No painel da Cloudflare, **Networking → Tunnels → Create a tunnel**, dê um nome,
    escolha **Docker** e copie o token (a parte longa depois de `--token`) para o `tunnel.env`.
 5. **Subir tudo:** `docker compose up -d --build`. No painel, o túnel deve ficar *Healthy*.
@@ -69,7 +90,7 @@ acesso é só pelo túnel. Não abra essa porta no roteador.
   Para atualizar, mude o `package.json`, rode `npm install` e commite o lock.
 - **Deploy do servidor:** copie os arquivos para o computador do servidor e rode
   `docker compose up -d --build token-server`; confira `docker compose ps` (deve estar *healthy*).
-- **Versões fixas:** o `cloudflared` (no `docker-compose.yml`) e o LiveKit e o Caddy (em `vps/`)
+- **Versões fixas:** o `cloudflared` (no `docker-compose.yml`) e o LiveKit e o Caddy (em `infra/vps/`)
   estão com versão definida, e só mudam quando você decide.
 - **Backup:** o `backup.sh` roda todo domingo às 4h (cron em `/etc/cron.d/estrivisor-backup`),
   guarda as 4 últimas cópias no servidor e envia cada uma para a VPS (8 últimas) por uma chave SSH

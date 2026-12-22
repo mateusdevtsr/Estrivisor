@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const C = require('../cinema');
+const C = require('../app/tela/modulos/cinema');
 
 test('mensagens: ida e volta e rejeita lixo', () => {
   const id = C.novoId();

@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, '..', 'app/tela/estrivisor-app.js'), 'utf8');
 
 test('volume: máximo 200, curva igual até 100 e o dobro em 200', () => {
   assert.match(app, /const VOLUME_MAXIMO = 200;/);

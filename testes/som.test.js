@@ -2,9 +2,10 @@
 // 🎵 Transmitir som: tocador (folga, silêncio, atraso), canais conferidos e arquivos no instalador.
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const { AnelPcm, TAXA, FOLGA_ALVO, FOLGA_MAXIMA } = require('../tocador-som.js');
+const { AnelPcm, TAXA, FOLGA_ALVO, FOLGA_MAXIMA } = require('../app/tela/tocador-som.js');
 
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
@@ -68,7 +69,7 @@ test('tocador: pedaços estranhos não quebram (vazio, ímpar, gigante)', () => 
 });
 
 test('main.js: captura só da lista própria, sem PID vindo de fora, e para com a janela', () => {
-  const m = ler('main.js');
+  const m = ler('app/principal/main.js');
   assert.match(m, /responder\('som-iniciar'/);
   assert.match(m, /programasListados\.get\(String\(p\.id/);
   assert.doesNotMatch(m, /cap\.start\(p\.pid|cap\.start\(pedido/);
@@ -78,22 +79,22 @@ test('main.js: captura só da lista própria, sem PID vindo de fora, e para com 
 });
 
 test('preload: canais do som e a porta repassada com nome fixo', () => {
-  const p = ler('preload.js');
+  const p = ler('app/principal/preload.js');
   for (const c of ['som-disponivel', 'som-programas', 'som-iniciar', 'som-parar']) assert.ok(p.includes(`'${c}'`), c);
   assert.match(p, /tipo: 'estrivisor-som-porta'/);
 });
 
 test('instalador leva o tocador e o módulo (fora do .asar), e o app usa os nomes certos', () => {
   const pkg = JSON.parse(ler('package.json'));
-  assert.ok(pkg.build.files.includes('tocador-som.js'));
-  assert.ok(pkg.build.files.includes('nativo/captura-som/captura_som.node'));
-  assert.ok(pkg.build.files.includes('nativo/captura-som/LICENSE'));
+  assert.ok(vaiNoInstalador('app/tela/tocador-som.js'));
+  assert.ok(vaiNoInstalador('nativo/captura-som/captura_som.node', { podeFaltar: true }));
+  assert.ok(vaiNoInstalador('nativo/captura-som/LICENSE'));
   assert.deepStrictEqual(pkg.build.asarUnpack, ['nativo/captura-som/captura_som.node']);
-  const app = ler('estrivisor-app.js');
+  const app = ler('app/tela/estrivisor-app.js');
   assert.match(app, /addModule\('tocador-som\.js'\)/);
   assert.match(app, /forceStereo: true/);
   assert.match(app, /dtx: false/);
-  const html = ler('index.html');
+  const html = ler('app/tela/index.html');
   assert.match(html, /id="btn-som-rodape"/);
   assert.match(html, /id="select-som-tela"/);
   assert.ok(fs.existsSync(path.join(raiz, 'nativo/captura-som/LICENSE')));

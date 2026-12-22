@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const S = require('../social');
+const S = require('../app/tela/modulos/social');
 
 test('a lista de reações é a mesma do servidor', (t) => {
   // Só confere se a cópia do servidor que está nesta pasta é a nova (a do PC pode ser antiga ou nem existir).

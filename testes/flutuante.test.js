@@ -1,9 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const F = require('../flutuante');
+const F = require('../app/principal/flutuante');
 
 test('estado que não é de uma sala vira vazio', () => {
   for (const x of [null, undefined, 5, 'x', [], {}, { naVoz: 'sim' }]) {
@@ -84,7 +85,7 @@ test('grava e lê a posição; arquivo ruim é ignorado', () => {
 });
 
 test('configuração: flutuanteAtiva começa desligada e só aceita verdadeiro/falso', () => {
-  const C = require('../configuracao');
+  const C = require('../app/principal/configuracao');
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'));
   assert.equal(C.lerConfiguracao(pasta).flutuanteAtiva, false);
   assert.equal(C.salvarConfiguracao(pasta, { flutuanteAtiva: 'sim' }).flutuanteAtiva, false);
@@ -94,19 +95,18 @@ test('configuração: flutuanteAtiva começa desligada e só aceita verdadeiro/f
 });
 
 test('páginas da janela flutuante: CSP fechada, sem script inline e sem innerHTML', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'flutuante.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app/tela/flutuante/flutuante.html'), 'utf8');
   assert.match(html, /default-src 'none'/);
   assert.match(html, /script-src 'self'/);
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'script inline');
   assert.ok(!/\son\w+\s*=/i.test(html), 'handler inline');
-  const tela = fs.readFileSync(path.join(__dirname, '..', 'flutuante-tela.js'), 'utf8');
+  const tela = fs.readFileSync(path.join(__dirname, '..', 'app/tela/flutuante/flutuante-tela.js'), 'utf8');
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function/.test(tela));
 });
 
 test('arquivos novos estão na lista do instalador', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  for (const f of ['flutuante.js', 'flutuante.html', 'flutuante.css', 'flutuante-tela.js', 'preload-flutuante.js']) {
-    assert.ok(pkg.build.files.includes(f), f);
+  for (const f of ['app/principal/flutuante.js', 'app/tela/flutuante/flutuante.html', 'app/tela/flutuante/flutuante.css', 'app/tela/flutuante/flutuante-tela.js', 'app/principal/preload-flutuante.js']) {
+    assert.ok(vaiNoInstalador(f), f);
     assert.ok(fs.existsSync(path.join(__dirname, '..', f)), f);
   }
 });
@@ -135,7 +135,7 @@ test('opções da janela flutuante: só tipos e limites certos', () => {
 });
 
 test('configuração: atalho liga por padrão, opacidade tem limite', () => {
-  const C = require('../configuracao');
+  const C = require('../app/principal/configuracao');
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg2-'));
   let c = C.lerConfiguracao(pasta);
   assert.equal(c.flutuanteAtalho, true);
@@ -153,8 +153,8 @@ test('configuração: atalho liga por padrão, opacidade tem limite', () => {
 });
 
 test('layouts: menu e cada layout têm HTML e CSS correspondentes', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'estrivisor-app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app/tela/index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app/tela/estrivisor-app.js'), 'utf8');
   assert.match(html, /id="grupo-layouts"/);
   assert.match(html, /id="lista-layouts"/);
   assert.match(html, /id="festa-voz"/);
@@ -178,7 +178,7 @@ test('mensagem e aviso da janela flutuante: limpos e limitados', () => {
 test('opções novas: clique, chat e avisos só aceitam verdadeiro/falso', () => {
   assert.deepEqual(F.limparOpcoes({ clique: true, chat: false, avisos: true }), { flutuanteClique: true, flutuanteChat: false, flutuanteAvisos: true });
   assert.deepEqual(F.limparOpcoes({ clique: 'sim', chat: 1, avisos: null }), {});
-  const C = require('../configuracao');
+  const C = require('../app/principal/configuracao');
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg3-'));
   const c = C.lerConfiguracao(pasta);
   assert.equal(c.flutuanteClique, false);
@@ -188,7 +188,7 @@ test('opções novas: clique, chat e avisos só aceitam verdadeiro/falso', () =>
 });
 
 test('configuração: abrir escondido (ao iniciar com o Windows) começa ligado e só aceita verdadeiro/falso', () => {
-  const C = require('../configuracao');
+  const C = require('../app/principal/configuracao');
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg4-'));
   assert.equal(C.lerConfiguracao(pasta).iniciarEscondido, true);
   C.salvarConfiguracao(pasta, { iniciarEscondido: 'sim' });
@@ -198,8 +198,8 @@ test('configuração: abrir escondido (ao iniciar com o Windows) começa ligado 
 });
 
 test('iniciar com o Windows: o app pede ao main.js só pelos canais liberados', () => {
-  const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'app/principal/preload.js'), 'utf8');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'app/principal/main.js'), 'utf8');
   for (const canal of ['inicio-windows', 'definir-inicio-windows']) {
     assert.ok(preload.includes(`'${canal}'`), canal + ' no preload');
     assert.ok(main.includes(`responder('${canal}'`), canal + ' no main');
@@ -209,15 +209,14 @@ test('iniciar com o Windows: o app pede ao main.js só pelos canais liberados', 
 
 test('mensagem de susto: arquivos no instalador, página fechada e canais conferidos', () => {
   const raiz = path.join(__dirname, '..');
-  const pkg = JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8'));
-  for (const f of ['susto.html', 'susto.css', 'susto-tela.js', 'preload-susto.js']) {
-    assert.ok(pkg.build.files.includes(f), f);
+  for (const f of ['app/tela/susto/susto.html', 'app/tela/susto/susto.css', 'app/tela/susto/susto-tela.js', 'app/principal/preload-susto.js']) {
+    assert.ok(vaiNoInstalador(f), f);
     assert.ok(fs.existsSync(path.join(raiz, f)), f);
   }
-  const html = fs.readFileSync(path.join(raiz, 'susto.html'), 'utf8');
+  const html = fs.readFileSync(path.join(raiz, 'app/tela/susto/susto.html'), 'utf8');
   assert.match(html, /default-src 'none'; script-src 'self'/);
-  assert.ok(!/<script>/.test(html) && !/innerHTML/.test(fs.readFileSync(path.join(raiz, 'susto-tela.js'), 'utf8')));
-  const main = fs.readFileSync(path.join(raiz, 'main.js'), 'utf8');
+  assert.ok(!/<script>/.test(html) && !/innerHTML/.test(fs.readFileSync(path.join(raiz, 'app/tela/susto/susto-tela.js'), 'utf8')));
+  const main = fs.readFileSync(path.join(raiz, 'app/principal/main.js'), 'utf8');
   assert.ok(main.includes("responder('mostrar-susto'"));
   assert.ok(main.includes('evento.sender === janelaSusto.webContents'), 'só a janela do susto fecha a si mesma');
 });

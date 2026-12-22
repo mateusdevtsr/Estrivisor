@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const A = require('../areas');
+const A = require('../app/tela/modulos/areas');
 
 test('arquivos: só tipos aceitos e até 30 MB', () => {
   for (const t of ['image/gif', 'image/png', 'image/jpeg', 'image/webp', 'image/avif', 'video/mp4', 'video/webm']) {
@@ -54,9 +55,8 @@ test('toda área tem seletor (ou é o fundo fixo) e o app só usa os ids certos'
     assert.ok(!ids.has(a.id)); ids.add(a.id);
     assert.ok(a.fixa === true || /^\.[a-z-]+$/.test(a.seletor), a.id);
   }
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app/tela/index.html'), 'utf8');
   for (const a of A.AREAS) if (a.seletor) assert.ok(html.includes('class="' + a.seletor.slice(1)) || html.includes(a.seletor.slice(1)), a.id);
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.ok(pkg.build.files.includes('areas.js'));
+  assert.ok(vaiNoInstalador('app/tela/modulos/areas.js'));
   assert.ok(html.indexOf('areas.js') > 0 && html.indexOf('areas.js') < html.indexOf('estrivisor-app.js'));
 });

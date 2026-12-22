@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const E = require('../estilo');
+const E = require('../app/tela/modulos/estilo');
 
 test('padrão reproduz as cores atuais do app', () => {
   const p = E.estadoPadrao();
@@ -68,9 +69,8 @@ test('derivar: cores calculadas ficam entre as bases e são válidas', () => {
 });
 
 test('estilo.js está no instalador e carregado antes do app', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.ok(pkg.build.files.includes('estilo.js'));
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(vaiNoInstalador('app/tela/modulos/estilo.js'));
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app/tela/index.html'), 'utf8');
   assert.ok(html.indexOf('estilo.js') > 0 && html.indexOf('estilo.js') < html.indexOf('estrivisor-app.js'));
 });
 

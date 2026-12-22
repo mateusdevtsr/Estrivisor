@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ============================================================
-// Monta a pasta www/ do app de celular a partir dos arquivos do app do PC (pasta de cima).
+// Monta a pasta www/ do app de celular a partir dos arquivos do app do PC (../app/tela).
 // - Copia a tela e os módulos (os mesmos do PC) e o livekit-client.
 // - Junta a ponte (ponte/ponte.js) num arquivo só com o esbuild, já com o endereço do servidor e a
 //   chave do app, que vêm de variáveis de ambiente (segredos do GitHub) — nunca ficam no repositório.
@@ -16,11 +16,18 @@ const path = require('path');
 const RAIZ = path.resolve(__dirname, '..');
 const WWW = path.join(__dirname, 'www');
 
+const TELA = path.join(RAIZ, 'app', 'tela');
+const LIVEKIT = 'node_modules/livekit-client/dist/livekit-client.umd.js';
+
+// Da pasta app/tela pra www/, no mesmo lugar (www/index.html, www/modulos/sons.js...).
 const ARQUIVOS = [
-  'index.html', 'estrivisor-app.js', 'estilo.js', 'areas.js', 'sons.js', 'ruido/ruido-pacote.js', 'ruido.js',
-  'arquivos.js', 'novidades.js', 'espectadores.js', 'desenho.js', 'social.js', 'perfil.js', 'somboard.js',
-  'cinema.js', 'imagens.js', 'icone.png', 'node_modules/livekit-client/dist/livekit-client.umd.js'
-];
+  'index.html', 'estrivisor-app.js', 'ruido/ruido-pacote.js',
+  ...['estilo', 'areas', 'sons', 'ruido', 'arquivos', 'novidades', 'espectadores', 'desenho', 'social', 'perfil',
+    'somboard', 'cinema', 'imagens'].map((m) => `modulos/${m}.js`)
+].map((rel) => ({ de: path.join(TELA, rel), rel })).concat([
+  { de: path.join(RAIZ, 'app', 'icone.png'), rel: 'icone.png' },
+  { de: path.join(RAIZ, LIVEKIT), rel: LIVEKIT }
+]);
 
 function erro(msg) { console.error('\n[montar-www] ' + msg + '\n'); process.exit(1); }
 
@@ -35,8 +42,7 @@ if (!/^\d+\.\d+\.\d+$/.test(String(versao))) erro('Não achei a versão no packa
 
 // 1) Copia os arquivos
 fs.rmSync(WWW, { recursive: true, force: true });
-for (const rel of ARQUIVOS) {
-  const de = path.join(RAIZ, rel);
+for (const { de, rel } of ARQUIVOS) {
   if (!fs.existsSync(de)) erro(`Arquivo não encontrado: ${rel} (rode "npm install" na pasta do app do PC antes).`);
   const para = path.join(WWW, rel);
   fs.mkdirSync(path.dirname(para), { recursive: true });
@@ -73,7 +79,7 @@ trocar('<meta charset="UTF-8">', '<meta charset="UTF-8">\n    <meta name="viewpo
 // O Android injeta um pedacinho de script do próprio Capacitor na página: precisa de 'unsafe-inline' só aqui.
 // (Mensagens e nomes continuam sendo mostrados como texto, nunca como HTML.)
 trocar("script-src 'self' blob: 'wasm-unsafe-eval'", "script-src 'self' 'unsafe-inline' blob: 'wasm-unsafe-eval'", 'CSP script-src');
-trocar('<script src="./node_modules/livekit-client/dist/livekit-client.umd.js"></script>',
+trocar('<script src="../../node_modules/livekit-client/dist/livekit-client.umd.js"></script>',
   '<script src="./ponte-celular.js"></script>\n    <script src="./node_modules/livekit-client/dist/livekit-client.umd.js"></script>', 'script do livekit');
 trocar('</head>', '    <link rel="stylesheet" href="./celular.css">\n</head>', '</head>');
 fs.writeFileSync(arqIndex, html);

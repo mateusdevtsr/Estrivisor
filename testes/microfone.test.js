@@ -29,7 +29,7 @@ function carregarRuidoFalso() {
   const janela = { AudioContext, AudioWorkletNode, MediaStream, Blob: class {}, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, RuidoFonteWorklet: '//', setTimeout, Promise, Math, Object, Number, String, Array, RegExp, Error, JSON, Boolean };
   janela.window = janela;
   vm.createContext(janela);
-  vm.runInContext(ler('ruido.js'), janela);
+  vm.runInContext(ler('app/tela/modulos/ruido.js'), janela);
   return { Ruido: janela.Ruido, contextos, MediaStream };
 }
 
@@ -58,7 +58,7 @@ test('filtro: desligar enquanto ainda está montando não deixa cadeia solta', a
 });
 
 test('app: uma recuperação só, espera o aparelho voltar e nunca dois microfones na chamada', () => {
-  const app = ler('estrivisor-app.js');
+  const app = ler('app/tela/estrivisor-app.js');
   // fila única pra ligar/desligar/remontar
   assert.match(app, /function naFilaDoMicrofone\(tarefa\)/);
   assert.match(app, /function montarMicrofoneDeNovo\(\) \{\s*return naFilaDoMicrofone\(/);
@@ -80,7 +80,7 @@ test('app: uma recuperação só, espera o aparelho voltar e nunca dois microfon
 });
 
 test('app: desmutar só desmuta (não remonta); remonta só com o aparelho encerrado ou microfone a mais', () => {
-  const app = ler('estrivisor-app.js');
+  const app = ler('app/tela/estrivisor-app.js');
   const pegar = (nome) => /function NOME\(\) \{([\s\S]*?)\n\}/.source.replace('NOME', nome);
   const corpoPub = new RegExp(pegar('publicacoesDoMicrofone')).exec(app)[1];
   const corpoMorto = new RegExp(pegar('microfoneMorto')).exec(app)[1];

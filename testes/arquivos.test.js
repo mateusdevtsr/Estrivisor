@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const A = require('../arquivos');
+const A = require('../app/tela/modulos/arquivos');
 
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
@@ -73,9 +74,8 @@ test('problemaNoEnvio: vazio e grande demais', () => {
 });
 
 test('arquivos.js está no instalador e carregado antes do app', () => {
-  const pkg = JSON.parse(ler('package.json'));
-  assert.ok(pkg.build.files.includes('arquivos.js'));
-  const html = ler('index.html');
-  assert.ok(html.includes('./arquivos.js'));
+  assert.ok(vaiNoInstalador('app/tela/modulos/arquivos.js'));
+  const html = ler('app/tela/index.html');
+  assert.ok(html.includes('./modulos/arquivos.js'));
   assert.ok(html.indexOf('arquivos.js') < html.indexOf('estrivisor-app.js'));
 });

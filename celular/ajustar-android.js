@@ -129,7 +129,7 @@ android {
 fs.writeFileSync(arqGradle, g);
 
 // 5) Ícone
-const icone = path.join(AQUI, '..', 'icone.png');
+const icone = path.join(AQUI, '..', 'app', 'icone.png');
 const TAMANHOS = { 'mipmap-mdpi': 48, 'mipmap-hdpi': 72, 'mipmap-xhdpi': 96, 'mipmap-xxhdpi': 144, 'mipmap-xxxhdpi': 192 };
 let im = null;
 for (const cmd of ['magick', 'convert']) { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); im = cmd; break; } catch (e) {} }

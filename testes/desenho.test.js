@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const D = require('../desenho');
+const D = require('../app/tela/modulos/desenho');
 
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
@@ -86,8 +87,8 @@ test('limites: traços por autor, pontos por traço e autores', () => {
 });
 
 test('desenho.js está no instalador e carregado antes do app', () => {
-  assert.ok(JSON.parse(ler('package.json')).build.files.includes('desenho.js'));
-  const html = ler('index.html');
-  assert.ok(html.includes('./desenho.js'));
+  assert.ok(vaiNoInstalador('app/tela/modulos/desenho.js'));
+  const html = ler('app/tela/index.html');
+  assert.ok(html.includes('./modulos/desenho.js'));
   assert.ok(html.indexOf('desenho.js') < html.indexOf('estrivisor-app.js'));
 });

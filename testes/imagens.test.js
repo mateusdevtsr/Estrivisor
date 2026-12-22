@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const I = require('../imagens');
+const I = require('../app/tela/modulos/imagens');
 
 const u8 = (...b) => Uint8Array.from([...b, ...new Array(20).fill(0)]);
 

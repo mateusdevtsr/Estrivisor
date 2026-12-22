@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { mensagemDaVersao, escolher, mandar } = require('../scripts/anunciar-discord.js');
-const { NOVIDADES } = require('../novidades.js');
+const { NOVIDADES } = require('../app/tela/modulos/novidades.js');
 
 test('anúncio no Discord: cabe nos limites, não marca ninguém e tem os links', () => {
   for (const n of NOVIDADES) {

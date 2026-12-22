@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { vaiNoInstalador } = require('./apoio');
 const fs = require('fs');
 const path = require('path');
-const X = require('../espectadores');
+const X = require('../app/tela/modulos/espectadores');
 
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
@@ -48,8 +49,8 @@ test('resumo do selo', () => {
 });
 
 test('espectadores.js está no instalador e carregado antes do app', () => {
-  assert.ok(JSON.parse(ler('package.json')).build.files.includes('espectadores.js'));
-  const html = ler('index.html');
-  assert.ok(html.includes('./espectadores.js'));
+  assert.ok(vaiNoInstalador('app/tela/modulos/espectadores.js'));
+  const html = ler('app/tela/index.html');
+  assert.ok(html.includes('./modulos/espectadores.js'));
   assert.ok(html.indexOf('espectadores.js') < html.indexOf('estrivisor-app.js'));
 });
