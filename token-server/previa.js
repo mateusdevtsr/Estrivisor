@@ -93,7 +93,24 @@ function extrairMeta(html) {
   };
 }
 
-function baixarHtml(url, { permitirPrivado, lookup }, restantes) {
+// Páginas que não são UTF-8 (sites antigos em ISO-8859-1): sem isso, os acentos viram "�".
+function textoDaPagina(buffer, tipo) {
+  const c = /charset=["']?([\w-]+)/i.exec(tipo) || /<meta[^>]+charset=["']?([\w-]+)/i.exec(buffer.slice(0, 2048).toString('latin1'));
+  try { return new TextDecoder(c ? c[1] : 'utf-8').decode(buffer); } catch (e) { return buffer.toString('utf8'); }
+}
+// Sites que escondem o título lá no fim da página (ou só mostram com JavaScript) têm um endereço oficial de resumo (oEmbed).
+const OEMBED = [
+  { site: 'YouTube', re: /^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?|shorts\/|live\/|playlist\?)|youtu\.be\/)/i, em: 'https://www.youtube.com/oembed?format=json&url=' },
+  { site: 'TikTok', re: /^https?:\/\/(?:www\.|vm\.)?tiktok\.com\//i, em: 'https://www.tiktok.com/oembed?url=' },
+  { site: 'Spotify', re: /^https?:\/\/open\.spotify\.com\//i, em: 'https://open.spotify.com/oembed?url=' },
+];
+function resumoOficial(url) { const o = OEMBED.find((x) => x.re.test(url)); return o ? { site: o.site, url: o.em + encodeURIComponent(url) } : null; }
+function lerOembed(texto, site) {
+  let d; try { d = JSON.parse(texto) || {}; } catch (e) { return null; }
+  const titulo = typeof d.title === 'string' ? limpar(d.title, 120) : ''; const autor = typeof d.author_name === 'string' ? limpar(d.author_name, 80) : '';
+  return titulo ? { titulo, descricao: autor, site } : null;
+}
+function baixarHtml(url, { permitirPrivado, lookup, json = false }, restantes) {
   return new Promise((resolve, reject) => {
     const cliente = url.protocol === 'https:' ? https : http;
     const lookupSeguro = (host, opcoes, cb) => {
@@ -108,7 +125,7 @@ function baixarHtml(url, { permitirPrivado, lookup }, restantes) {
     };
     const req = cliente.request(url, {
       method: 'GET', lookup: lookupSeguro, timeout: TEMPO_MS,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EstrivisorPrevia/1.0)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EstrivisorPrevia/1.0)', Accept: json ? 'application/json' : 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5' },
     }, (res) => {
       const prazo = setTimeout(() => { req.destroy(new Error('demorou')); }, TEMPO_MS + 1000);
       const fim = (fn, v) => { clearTimeout(prazo); fn(v); };
@@ -119,19 +136,19 @@ function baixarHtml(url, { permitirPrivado, lookup }, restantes) {
         try { prox = new URL(res.headers.location, url); } catch (e) { return fim(reject, new Error('redirecionamento inválido')); }
         if (!permitirPrivado && !urlPermitida(prox.href)) return fim(reject, new Error('redirecionamento não permitido'));
         clearTimeout(prazo);
-        return resolve(baixarHtml(prox, { permitirPrivado, lookup }, restantes - 1));
+        return resolve(baixarHtml(prox, { permitirPrivado, lookup, json }, restantes - 1));
       }
       if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); return fim(reject, new Error('status ' + res.statusCode)); }
       const tipo = String(res.headers['content-type'] || '').toLowerCase();
-      if (!/^(text\/html|application\/xhtml)/.test(tipo)) { res.resume(); return fim(reject, new Error('não é uma página')); }
+      if (!(json ? /^(application|text)\/(json|javascript)/ : /^(text\/html|application\/xhtml)/).test(tipo)) { res.resume(); return fim(reject, new Error('não é uma página')); }
       const pedacos = []; let total = 0;
       res.on('data', (c) => {
         total += c.length; pedacos.push(c);
-        if (total >= LIMITE_BYTES) { res.destroy(); fim(resolve, Buffer.concat(pedacos).slice(0, LIMITE_BYTES).toString('utf8')); }
+        if (total >= LIMITE_BYTES) { res.destroy(); fim(resolve, textoDaPagina(Buffer.concat(pedacos).slice(0, LIMITE_BYTES), tipo)); }
       });
-      res.on('end', () => fim(resolve, Buffer.concat(pedacos).toString('utf8')));
+      res.on('end', () => fim(resolve, textoDaPagina(Buffer.concat(pedacos), tipo)));
       res.on('error', (e) => { if (total >= LIMITE_BYTES) return; fim(reject, e); });
-      res.on('close', () => { if (total >= LIMITE_BYTES) return; fim(resolve, Buffer.concat(pedacos).toString('utf8')); });
+      res.on('close', () => { if (total >= LIMITE_BYTES) return; fim(resolve, textoDaPagina(Buffer.concat(pedacos), tipo)); });
     });
     req.on('timeout', () => req.destroy(new Error('demorou')));
     req.on('error', reject);
@@ -155,8 +172,10 @@ function criarPrevia({ agora = () => Date.now(), permitirPrivado = false, lookup
     const tarefa = (async () => {
       let valor = null;
       try {
-        const html = await baixarHtml(url, { permitirPrivado, lookup }, MAX_REDIRECIONAMENTOS);
-        const m = extrairMeta(html);
+        const oficial = resumoOficial(chave);
+        let m = null;
+        if (oficial) m = await baixarHtml(new URL(oficial.url), { permitirPrivado, lookup, json: true }, MAX_REDIRECIONAMENTOS).then((t) => lerOembed(t, oficial.site)).catch(() => null);
+        if (!m) m = extrairMeta(await baixarHtml(url, { permitirPrivado, lookup }, MAX_REDIRECIONAMENTOS));
         if (m.titulo || m.descricao) valor = { url: chave, dominio: url.hostname.replace(/^www\./, ''), titulo: m.titulo, descricao: m.descricao, site: m.site };
       } catch (e) { valor = null; }
       if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
@@ -169,4 +188,4 @@ function criarPrevia({ agora = () => Date.now(), permitirPrivado = false, lookup
   return { obter };
 }
 
-module.exports = { criarPrevia, urlPermitida, ipPrivado, extrairMeta };
+module.exports = { criarPrevia, urlPermitida, ipPrivado, extrairMeta, resumoOficial, lerOembed, textoDaPagina };

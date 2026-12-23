@@ -1,7 +1,7 @@
 {
   "name": "estrivisor",
   "productName": "Estrivisor",
-  "version": "3.17.0",
+  "version": "3.17.1",
   "description": "Estrivisor — voz, chat e compartilhamento de tela entre amigos",
   "author": "mateusdevtsr",
   "license": "UNLICENSED",
@@ -42,7 +42,14 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
+      "include": "instalador/instalador.nsh",
+      "installerSidebar": "instalador/lateral.bmp",
+      "uninstallerSidebar": "instalador/lateral.bmp",
+      "installerHeader": "instalador/topo.bmp",
+      "installerLanguages": [
+        "pt_BR"
+      ],
       "artifactName": "Estrivisor-Setup.exe"
     },
     "publish": {

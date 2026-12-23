@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   aoSomParou: (cb) => { ipcRenderer.removeAllListeners('som-parou'); ipcRenderer.on('som-parou', (_e, d) => cb({ canal: d && d.canal === 'tela' ? 'tela' : 'musica', motivo: String((d && d.motivo) || '').slice(0, 200) })); },
   aoAbrirDm: (cb) => { ipcRenderer.removeAllListeners('abrir-dm'); ipcRenderer.on('abrir-dm', (_e, usuario) => cb(String(usuario || ''))); },
   inicioWindows: () => ipcRenderer.invoke('inicio-windows'),
+  telaRecuperada: () => ipcRenderer.invoke('tela-recuperada'),
   usuarioDiscord: () => ipcRenderer.invoke('usuario-discord'),
   aoMudarUsuarioDiscord: (cb) => { ipcRenderer.removeAllListeners('discord-usuario'); ipcRenderer.on('discord-usuario', () => cb()); },
   mostrarSusto: (dados) => ipcRenderer.invoke('mostrar-susto', dados),

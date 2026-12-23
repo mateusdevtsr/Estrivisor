@@ -397,7 +397,7 @@
   var atualizar = function () {
     var ok = caixa.checked;
     pares.forEach(function (p) { p[0].classList.toggle('travado', !ok); p[0].setAttribute('aria-disabled', String(!ok)); p[0].href = ok ? p[1] : '#baixe'; });
-    dica.textContent = ok ? 'Windows 10 ou 11: instala em um clique e se atualiza sozinho. Android 6 ou mais novo: abra o arquivo no celular e permita instalar quando ele pedir.' : 'Marque a caixa para liberar o download.';
+    dica.textContent = ok ? 'Windows 10 ou 11: instala em dois cliques e se atualiza sozinho. Android 6 ou mais novo: abra o arquivo no celular e permita instalar quando ele pedir.' : 'Marque a caixa para liberar o download.';
   };
   caixa.addEventListener('change', atualizar); atualizar();
   pares.forEach(function (p) { p[0].addEventListener('click', function (e) { if (!caixa.checked) { e.preventDefault(); caixa.focus(); } }); });

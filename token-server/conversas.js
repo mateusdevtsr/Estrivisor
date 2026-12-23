@@ -147,7 +147,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
 
   // Liga/desliga a reação da pessoa. Devolve a mensagem atualizada.
   function reagir(chave, seq, usuario, emoji) {
-    if (!EMOJIS_REACAO.includes(emoji) && !emoteDoCodigo(emoji)) throw new ErroConversa(400, 'Reação inválida.');
+    if (!EMOJIS_REACAO.includes(emoji) && !(typeof emoji === 'string' && emoji === emoji.trim() && emoteDoCodigo(emoji))) throw new ErroConversa(400, 'Reação inválida.');
     const c = conversa(chave);
     const msg = c && c.msgs.find((m) => m.seq === seq);
     if (!msg) throw new ErroConversa(404, 'Mensagem não encontrada.');
@@ -257,4 +257,4 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
   return { resumoPorPrefixo, enviar, mensagem, listar, editar, apagar, reagir, contexto, ultimaSeq, apagarConversa, apagarPrefixo, exportarDe, apagarDe, gravarAgora, percorrer, totais, ultimasDePessoas };
 }
 
-module.exports = { criarConversas, ErroConversa, MAX_MENSAGENS, MAX_TEXTO, MAX_IMAGENS_CONVERSA, EMOJIS_REACAO };
+module.exports = { criarConversas, limparMensagem, ErroConversa, MAX_MENSAGENS, MAX_TEXTO, MAX_IMAGENS_CONVERSA, EMOJIS_REACAO };

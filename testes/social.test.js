@@ -40,3 +40,10 @@ test('prévia vinda do servidor é conferida', () => {
   const p = S.previaValida({ url: 'https://a.com', titulo: 'T‮', descricao: 5, extra: 'x' });
   assert.deepStrictEqual(p, { url: 'https://a.com', dominio: '', titulo: 'T', descricao: '', site: '' });
 });
+
+test('quem reagiu: nomes, você por último e quem saiu vira contagem', () => {
+  const S = require('../app/tela/modulos/social'); const nome = (u) => ({ a: 'Ana', b: 'Beto' }[u] || '');
+  assert.strictEqual(S.quemReagiu(['eu', 'a', 'b'], 'eu', nome), 'Ana, Beto e você'); assert.strictEqual(S.quemReagiu(['eu'], 'eu', nome), 'Você');
+  assert.strictEqual(S.quemReagiu(['a', 'x', 'y'], 'eu', nome), 'Ana e mais 2 pessoas'); assert.strictEqual(S.quemReagiu(['x'], 'eu', nome), '1 pessoa');
+  assert.strictEqual(S.quemReagiu(undefined, 'eu', nome), ''); assert.strictEqual(S.quemReagiu(Array.from({ length: 20 }, (_, i) => 'u' + i), 'eu', (u) => u).split(', ').length, 12);
+});

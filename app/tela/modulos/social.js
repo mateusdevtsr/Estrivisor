@@ -53,7 +53,16 @@
     return r;
   }
 
-  const Social = { EMOJIS_REACAO, MAX_STATUS, limparStatus, resumoReacoes, assinaturaReacoes, primeiroLink, previaValida };
+  // "Ana, Beto e você": quem reagiu. Você por último, no máximo 12 nomes; quem saiu do servidor vira "mais 2 pessoas".
+  function quemReagiu(quem, eu, nomeDe, max = 12) {
+    const nomes = []; let semNome = 0;
+    for (const u of Array.isArray(quem) ? quem : []) { if (u === eu) continue; const n = nomeDe(u); if (n && nomes.length < max) nomes.push(String(n).slice(0, 40)); else semNome++; }
+    if (semNome) nomes.push((nomes.length ? 'mais ' : '') + (semNome === 1 ? '1 pessoa' : semNome + ' pessoas'));
+    if (Array.isArray(quem) && quem.includes(eu)) nomes.push(nomes.length ? 'você' : 'Você');
+    return nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1] : nomes[0] || '';
+  }
+
+  const Social = { quemReagiu, EMOJIS_REACAO, MAX_STATUS, limparStatus, resumoReacoes, assinaturaReacoes, primeiroLink, previaValida };
   if (typeof module !== 'undefined' && module.exports) module.exports = Social;
   else raiz.Social = Social;
 })(typeof window !== 'undefined' ? window : globalThis);

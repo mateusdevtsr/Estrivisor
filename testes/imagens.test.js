@@ -54,3 +54,11 @@ test('colar: imagem sozinha vale; com texto junto, vale o texto', () => {
   assert.strictEqual(I.escolherImagemColada([{ kind: 'file', type: 'application/pdf' }]), null);
   assert.strictEqual(I.escolherImagemColada(null), null);
 });
+
+test('zoom: o ponto do mouse fica parado, tem limite e a imagem não foge da tela', () => {
+  const Z = require('../app/tela/modulos/imagens'); const t = { largura: 800, altura: 600, telaL: 1000, telaA: 600 };
+  const a = Z.darZoom({ z: 1, x: 0, y: 0 }, 4, 200, 100, t);
+  assert.strictEqual(a.z, 4); assert.ok(Math.abs((200 - a.x) / a.z - 200) < 1e-9 && Math.abs((100 - a.y) / a.z - 100) < 1e-9); // mesmo pixel sob o mouse
+  assert.strictEqual(Z.darZoom(a, 100, 0, 0, t).z, Z.ZOOM_MAX); assert.deepStrictEqual(Z.darZoom(a, 0.001, 0, 0, t), { z: 1, x: 0, y: 0 });
+  assert.deepStrictEqual(Z.prenderZoom({ z: 2, x: 1e6, y: -1e6 }, t), { z: 2, x: 300, y: -300 }); assert.deepStrictEqual(Z.prenderZoom({ z: NaN, x: NaN, y: Infinity }, t), { z: 1, x: 0, y: 0 });
+});

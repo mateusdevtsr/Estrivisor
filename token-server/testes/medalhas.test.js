@@ -278,3 +278,34 @@ test('servidor: presença, medalhas, emotes, avisos no chat e pioneiros', { time
   assert.ok(!/Erro interno|TypeError|ReferenceError/.test(saida), saida);
   assert.ok(TITULOS.s_telepatia);
 });
+
+test('salas com o mesmo id em servidores diferentes não se misturam', () => {
+  const { m, secretas } = nova();
+  m.presenca('a', 's1', { canal: 'geral-voz', parceiros: [] }); m.presenca('b', 's2', { canal: 'geral-voz', parceiros: [] });
+  assert.deepStrictEqual([secretas('a'), secretas('b')], [[], []]);
+  m.presenca('c', 's2', { canal: 'geral-voz', parceiros: ['b'] });
+  assert.deepStrictEqual([secretas('b'), secretas('c')], [['s_telepatia'], ['s_telepatia']]);
+});
+
+test('servidor: chamada conta só no servidor certo, e o celular aberto não tira o PC da sala', { timeout: 60000 }, async (t) => {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'srv-')); const porta = 20000 + Math.floor(Math.random() * 20000);
+  const s = criarSessoes({ arquivo: path.join(pasta, 'sessoes.json') }); const chave = {};
+  for (const [n, id] of [['ana', 'discord:2'], ['celular', 'discord:2'], ['bia', 'discord:3']]) chave[n] = s.criar({ usuario: id, tipo: 'discord', perfil: { nome: n, avatar: null } }).chave;
+  const proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { PATH: process.env.PATH, PORT: String(porta), LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's'.repeat(32), INVITE_KEY: 'convite-de-teste', LIVEKIT_URL: 'ws://127.0.0.1:9', DATA_FILE: path.join(pasta, 'servidores.json'), ACESSO_RESTRITO: '0', MEDALHAS_AQUECIMENTO_MS: '0' } });
+  t.after(() => { proc.kill(); });
+  const api = async (quem, metodo, rota, corpo) => { const r = await fetch(`http://127.0.0.1:${porta}${rota}`, { method: metodo, headers: { 'content-type': 'application/json', 'x-invite-key': 'convite-de-teste', authorization: 'Bearer ' + chave[quem] }, body: corpo ? JSON.stringify(corpo) : undefined }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
+  const a = (await api('ana', 'POST', '/servidores', { nome: 'A' })).servidor; const b = (await api('bia', 'POST', '/servidores', { nome: 'B' })).servidor;
+  const conv = (await api('bia', 'POST', `/servidores/${b.id}/convites`)).convite.codigo; await api('ana', 'POST', '/convites/usar', { codigo: conv });
+  const pres = (q, sid, canalVoz) => api(q, 'POST', `/servidores/${sid}/presenca`, { nome: q, canalVoz });
+  const emVoz = (r) => r.online.filter((x) => x.canalVoz).length;
+  assert.strictEqual((await api('ana', 'POST', '/token', { sala: a.id + '__geral-voz', nome: 'ana' })).status, 200);
+  assert.strictEqual(emVoz(await pres('ana', a.id, 'geral-voz')), 1);
+  assert.strictEqual(emVoz(await pres('ana', b.id, 'geral-voz')), 0); // app antigo avisa os dois
+  assert.strictEqual(emVoz(await pres('celular', a.id, null)), 1);    // outro aparelho, fora da chamada
+  await api('celular', 'POST', `/servidores/${a.id}/presenca/sair`); assert.strictEqual(emVoz(await pres('celular', a.id, null)), 1);
+  assert.strictEqual(emVoz(await pres('ana', a.id, null)), 0);        // quem estava saiu de verdade
+  const canal = `/servidores/${b.id}/canais/geral-texto`;
+  assert.strictEqual((await api('ana', 'POST', canal + '/mensagens', { texto: '\u200b:est-fogo:' })).status, 403);
+  assert.strictEqual((await api('ana', 'POST', canal + '/imagens', { texto: ':est-fogo:', dados: 'x' })).status, 403);
+});

@@ -189,6 +189,12 @@ function mostrarTelaLogin(modo) {
     const entrar = modo !== 'perfil';
     document.getElementById('login-entrar').style.display = entrar ? 'flex' : 'none';
     document.getElementById('login-perfil').style.display = entrar ? 'none' : 'flex';
+    document.getElementById('login-espera').style.display = 'none';
+    document.getElementById('tela-login').classList.toggle('entrada', entrar); // a tela cheia é só para quem está chegando
+    document.getElementById('tela-login').classList.remove('esperando');
+    document.getElementById('login-titulo').textContent = entrar ? 'Entrar' : 'Estrivisor';
+    document.getElementById('login-frase').textContent = 'Chama a galera pra call.';
+    cenaEntrada.espera(false);
     document.getElementById('login-aguardando').style.display = 'none';
     definirBotoesLogin(true);
     erroLogin('');
@@ -205,7 +211,17 @@ function mostrarTelaLogin(modo) {
             : 'Você entrou sem Discord. Pode trocar o nome que aparece pros outros quando quiser.';
     }
     document.getElementById('tela-login').style.display = 'flex';
+    fecharAbertura();
     if (!entrar) setTimeout(() => campo.focus(), 50); // na tela de entrar, o destaque é o botão do Discord
+}
+const cenaEntrada = window.Entrada.iniciar(); // o setup desenhado na tela de entrada (modulos/entrada.js)
+// Pedido de acesso enviado: não é um erro, é só esperar alguém liberar.
+function mostrarEsperaDeAcesso() {
+    document.getElementById('login-entrar').style.display = 'none';
+    document.getElementById('login-espera').style.display = 'flex';
+    document.getElementById('login-titulo').textContent = 'Pedido enviado';
+    document.getElementById('login-frase').textContent = 'Na fila.';
+    cenaEntrada.espera(true);
 }
 function esconderTelaLogin() {
     document.getElementById('tela-login').style.display = 'none';
@@ -220,19 +236,26 @@ document.getElementById('btn-login-discord').addEventListener('click', async () 
     erroLogin('');
     definirBotoesLogin(false);
     document.getElementById('login-aguardando').style.display = 'flex';
+    document.getElementById('tela-login').classList.add('esperando');
     let r;
     try { r = await window.electronAPI.loginDiscord(); }
     catch (e) { r = { ok: false, erro: 'Não consegui abrir o login.' }; }
     document.getElementById('login-aguardando').style.display = 'none';
+    document.getElementById('tela-login').classList.remove('esperando');
     definirBotoesLogin(true);
     if (r && r.ok && r.conta) {
         esconderTelaLogin();
         adotarConta(r.conta);
         mostrarNotificacao(`Bem-vindo, ${r.conta.nome}!`, 'info');
-    } else if (!(r && r.cancelado)) {
-        erroLogin((r && r.erro) || 'O login não deu certo. Tente de novo.');
+    } else if (r && /O pedido foi enviado/.test(r.erro || '')) {
+        mostrarEsperaDeAcesso();
+    } else {
+        cenaEntrada.espera(false); // cancelou ou deu erro: o monitor volta ao começo
+        if (!(r && r.cancelado)) erroLogin((r && r.erro) || 'O login não deu certo. Tente de novo.');
     }
 });
+document.getElementById('btn-espera-entrar').addEventListener('click', () => { mostrarTelaLogin('entrar'); document.getElementById('btn-login-discord').click(); });
+document.getElementById('btn-espera-voltar').addEventListener('click', () => mostrarTelaLogin('entrar'));
 document.getElementById('btn-login-cancelar').addEventListener('click', () => {
     window.electronAPI.cancelarLogin().catch(() => {});
 });
@@ -319,6 +342,31 @@ window.electronAPI.aoExpirarSessao(async (mensagem) => {
     erroLogin(mensagem || '');
     mostrarNotificacao(mensagem || 'Sua sessão expirou. Entre de novo.');
 });
+
+// ---------- Tela de abertura ----------
+// Cobre o app vazio até os servidores chegarem (ou até aparecer o login ou os termos). Sem conexão, é aqui que a
+// pessoa fica sabendo, em vez de ver o app sem nada. Depois que some, não volta mais.
+let aberturaNaTela = true; let falhasAoAbrir = 0;
+const relogioAbertura = setTimeout(() => { if (aberturaNaTela && !falhasAoAbrir) document.getElementById('abertura-titulo').textContent = 'Conectando'; }, 1800);
+function fecharAbertura() {
+    if (!aberturaNaTela) return;
+    aberturaNaTela = false; clearTimeout(relogioAbertura);
+    const t = document.getElementById('tela-abertura'); t.classList.add('saindo'); setTimeout(() => { t.hidden = true; }, 240);
+}
+function aberturaSemConexao(err) {
+    falhasAoAbrir++;
+    const manutencao = err && err.codigo === 'manutencao';
+    document.getElementById('tela-abertura').classList.add('sem-rede');
+    document.getElementById('abertura-titulo').textContent = manutencao ? 'Em manutenção' : navigator.onLine === false ? 'Você está sem internet' : 'Sem conexão com o Estrivisor';
+    document.getElementById('abertura-dica').textContent = manutencao ? err.message
+        : falhasAoAbrir >= 4 ? 'Continuo tentando. Se os outros sites abrem, o problema é do nosso lado. Se não abrem, é aquele momento de reiniciar o roteador.'
+            : 'Tentando de novo a cada 10 segundos. Seus servidores e conversas continuam lá.';
+    const b = document.getElementById('abertura-tentar'); b.hidden = false; b.disabled = false; b.textContent = 'Tentar agora';
+}
+document.getElementById('abertura-tentar').addEventListener('click', (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Tentando...'; carregarMeusServidores(); });
+window.addEventListener('online', () => { if (aberturaNaTela && falhasAoAbrir) carregarMeusServidores(); });
+// A tela travou e voltou sozinha: explica por que a pessoa saiu da call.
+if (typeof window.electronAPI.telaRecuperada === 'function') window.electronAPI.telaRecuperada().then((foi) => { if (foi) mostrarNotificacao('O Estrivisor travou e foi recarregado. Se você estava numa call, entre de novo.', 'info'); }).catch(() => {});
 
 // Decide quem a pessoa é ao abrir o app: conta salva ou tela de login.
 async function iniciarPerfil() {
@@ -874,22 +922,28 @@ function atualizarBadges() {
 }
 
 // ---------- Reações e prévia de links no chat ----------
+// O nome de alguém pelo id: membros do servidor aberto, quem está online ou os amigos (nas mensagens diretas).
+function nomeConhecido(usuario) {
+    const u = String(usuario);
+    const m = (servidorAtual.membros || []).find((x) => String(x.usuario) === u) || presencaParticipantes.get(u) || (amigosEstado.amigos || []).find((x) => String(x.usuario) === u);
+    return m && m.nome ? m.nome : '';
+}
 let seletorReacaoAberto = null;
 function fecharSeletorReacao() {
     if (seletorReacaoAberto) { seletorReacaoAberto.remove(); seletorReacaoAberto = null; }
 }
-function abrirSeletorReacao(botao, aoEscolher, soEmotes = null) {
+function abrirSeletorReacao(botao, aoEscolher) {
     fecharSeletorReacao();
     const caixa = document.createElement('div');
     caixa.className = 'seletor-reacao';
-    if (!soEmotes) window.Social.EMOJIS_REACAO.forEach((emoji) => {
+    window.Social.EMOJIS_REACAO.forEach((emoji) => {
         const b = document.createElement('button');
         b.textContent = emoji;
         b.addEventListener('click', () => { fecharSeletorReacao(); aoEscolher(emoji); });
         caixa.appendChild(b);
     });
     // Os seus emotes de medalha, embaixo dos emojis de sempre.
-    const meus = soEmotes || (minhasMedalhas ? minhasMedalhas.emotes.filter((e) => e.nivel > 0) : []);
+    const meus = minhasMedalhas ? minhasMedalhas.emotes.filter((e) => e.nivel > 0) : [];
     meus.forEach((e, i) => {
         const b = document.createElement('button'); b.className = 'com-emote' + (i === 0 ? ' primeiro' : ''); b.title = e.titulo; if (e.nivel >= 2) b.classList.add('vivo'); b.appendChild(elementoEmote(e.id, 24));
         b.addEventListener('click', () => { fecharSeletorReacao(); aoEscolher(window.Medalhas.codigoEmote(e.id)); });
@@ -904,6 +958,44 @@ function abrirSeletorReacao(botao, aoEscolher, soEmotes = null) {
 }
 document.addEventListener('click', (e) => { if (seletorReacaoAberto && !seletorReacaoAberto.contains(e.target)) fecharSeletorReacao(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharSeletorReacao(); });
+// ---- Emojis do campo de mensagem ----
+const CHAVE_EMOJIS = 'estrivisor_emojis_recentes';
+const emojisRecentes = (novo) => {
+    let l = []; try { l = JSON.parse(localStorage.getItem(CHAVE_EMOJIS) || '[]'); } catch (e) { /* começa vazio */ }
+    l = window.Emojis.recentes(l, novo);
+    if (novo) { try { localStorage.setItem(CHAVE_EMOJIS, JSON.stringify(l)); } catch (e) { /* só não lembra */ } }
+    return l;
+};
+function abrirEmojis(botao, { aoEscolher, aoMandarEmote }) {
+    if (seletorReacaoAberto && seletorReacaoAberto.dataset.emojis) return fecharSeletorReacao(); // clicou de novo: fecha
+    fecharSeletorReacao();
+    const caixa = elemento('div', 'emojis'); caixa.dataset.emojis = '1'; caixa.setAttribute('role', 'dialog'); caixa.setAttribute('aria-label', 'Emojis');
+    const busca = document.createElement('input'); busca.type = 'text'; busca.placeholder = 'Buscar: fogo, risada, natal'; busca.maxLength = 30; busca.setAttribute('aria-label', 'Buscar emoji');
+    const lista = elemento('div', 'emojis-lista'); const abas = elemento('div', 'emojis-abas');
+    const botaoDe = (x) => { const b = elemento('button', '', x.e); b.type = 'button'; b.title = (x.n || '').split(' ')[0] || ''; b.addEventListener('click', () => { emojisRecentes(x.e); aoEscolher(x.e); }); return b; };
+    const grupo = (id, titulo, itens) => { if (!itens.length) return; const t = elemento('div', 'emojis-titulo', titulo); t.dataset.grupo = id; const g = elemento('div', 'emojis-grade'); g.append(...itens); lista.append(t, g); };
+    const pintar = () => {
+        lista.replaceChildren(); lista.scrollTop = 0;
+        const q = busca.value.trim();
+        if (q) { const r = window.Emojis.buscar(q); if (r.length) grupo('busca', 'Resultado', r.map(botaoDe)); else lista.appendChild(elemento('div', 'emojis-vazio', 'Nada com esse nome.')); return; }
+        grupo('emotes', 'Emotes do Estrivisor', emotesDoChat().map((e) => {
+            const b = elemento('button', 'com-emote'); b.type = 'button'; b.title = `${e.titulo} (manda na hora, grande)`; b.appendChild(elementoEmote(e.id, 34));
+            b.addEventListener('click', () => { fecharSeletorReacao(); aoMandarEmote(window.Medalhas.codigoEmote(e.id)); }); return b;
+        }));
+        const nomes = new Map(window.Emojis.TODOS.map((x) => [x.e, x.n]));
+        grupo('recentes', 'Usados por último', emojisRecentes().map((e) => botaoDe({ e, n: nomes.get(e) })));
+        window.Emojis.GRUPOS.forEach((g) => grupo(g.id, g.titulo, g.lista.map(botaoDe)));
+    };
+    window.Emojis.GRUPOS.forEach((g) => { const b = elemento('button', '', g.i); b.type = 'button'; b.title = g.titulo; b.addEventListener('click', () => { if (busca.value) { busca.value = ''; pintar(); } const t = lista.querySelector(`[data-grupo="${g.id}"]`); if (t) lista.scrollTop = t.offsetTop - lista.offsetTop; }); abas.appendChild(b); });
+    busca.addEventListener('input', pintar);
+    busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = lista.querySelector('.emojis-grade button'); if (b && busca.value.trim()) { b.click(); busca.value = ''; pintar(); } } });
+    pintar(); caixa.append(busca, lista, abas); document.body.appendChild(caixa);
+    const r = botao.getBoundingClientRect();
+    caixa.style.left = Math.max(8, Math.min(window.innerWidth - caixa.offsetWidth - 8, r.right - caixa.offsetWidth)) + 'px';
+    caixa.style.top = Math.max(8, r.top - caixa.offsetHeight - 8) + 'px';
+    seletorReacaoAberto = caixa;
+    if (!document.body.classList.contains('celular')) busca.focus(); // no celular, abriria o teclado por cima
+}
 
 const CHAVE_PREVIA_LINKS = 'estrivisor_previa_links';
 function previaLinksLigada() {
@@ -919,7 +1011,8 @@ function buscarPrevia(url) {
     cachePrevias.set(url, p);
     return p;
 }
-function anexarPreviaDoLink(corpoEl, texto) {
+// A prévia chega depois da mensagem: "aoEntrar" deixa o chat acompanhar o espaço que ela ocupa.
+function anexarPreviaDoLink(corpoEl, texto, aoEntrar = (fn) => fn()) {
     if (!previaLinksLigada()) return;
     const url = window.Social.primeiroLink(texto);
     if (!url) return;
@@ -934,7 +1027,7 @@ function anexarPreviaDoLink(corpoEl, texto) {
         if (previa.descricao) { const d = document.createElement('div'); d.className = 'previa-desc'; d.textContent = previa.descricao; card.appendChild(d); }
         card.addEventListener('click', () => confirmarAbrirLink(url));
         const barra = corpoEl.querySelector('.reacoes-mensagem');
-        corpoEl.insertBefore(card, barra || null);
+        aoEntrar(() => corpoEl.insertBefore(card, barra || null));
     });
 }
 {
@@ -1029,20 +1122,74 @@ async function prepararImagemParaEnvio(arquivo) {
 }
 
 let imagemAmpliada = null;
+let zoomImagem = { z: 1, x: 0, y: 0 };
 function abrirImagemAmpliada(entrada) {
     imagemAmpliada = entrada;
     document.getElementById('lightbox-img').src = entrada.url;
     document.getElementById('lightbox-nota').textContent = entrada.compactada ? 'Versão reduzida: a original é antiga e foi compactada para economizar espaço no servidor.' : '';
     document.getElementById('lightbox-imagem').classList.add('aberto');
+    mudarZoom({ z: 1, x: 0, y: 0 });
 }
 function fecharImagemAmpliada() {
     imagemAmpliada = null;
     document.getElementById('lightbox-imagem').classList.remove('aberto');
     document.getElementById('lightbox-img').removeAttribute('src');
 }
+// ---- Zoom: roda do mouse, clique, arrastar, botões, teclas + - 0 e pinça no celular ----
+const palcoImagem = document.getElementById('lightbox-palco'); const imgAmpliada = document.getElementById('lightbox-img');
+const medidasZoom = () => ({ largura: imgAmpliada.offsetWidth, altura: imgAmpliada.offsetHeight, telaL: palcoImagem.clientWidth, telaA: palcoImagem.clientHeight });
+function mudarZoom(novo) {
+    zoomImagem = window.Imagens.prenderZoom(novo, medidasZoom());
+    const { z, x, y } = zoomImagem;
+    imgAmpliada.style.transform = z === 1 ? '' : `translate(${x}px, ${y}px) scale(${z})`;
+    palcoImagem.classList.toggle('com-zoom', z > 1);
+    const real = imgAmpliada.naturalWidth ? Math.round(imgAmpliada.offsetWidth * z / imgAmpliada.naturalWidth * 100) : 100;
+    document.getElementById('lightbox-quanto').textContent = real + '%';
+    document.getElementById('lightbox-menos').disabled = z <= 1; document.getElementById('lightbox-mais').disabled = z >= window.Imagens.ZOOM_MAX;
+}
+const doCentro = (cx, cy) => { const r = palcoImagem.getBoundingClientRect(); return [cx - r.left - r.width / 2, cy - r.top - r.height / 2]; };
+const aproximar = (fator, px = 0, py = 0) => mudarZoom(window.Imagens.darZoom(zoomImagem, fator, px, py, medidasZoom()));
+imgAmpliada.addEventListener('load', () => mudarZoom({ z: 1, x: 0, y: 0 }));
+window.addEventListener('resize', () => { if (imagemAmpliada) mudarZoom(zoomImagem); });
+palcoImagem.addEventListener('wheel', (e) => { e.preventDefault(); aproximar(Math.exp(-Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode ? 30 : 1))) * 0.002), ...doCentro(e.clientX, e.clientY)); }, { passive: false });
+{
+    const dedos = new Map(); let andou = false; let pinca = 0;
+    palcoImagem.addEventListener('pointerdown', (e) => {
+        if (e.button) return;
+        if (!dedos.size) andou = false;
+        dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, ix: e.clientX, iy: e.clientY, naImagem: e.target === imgAmpliada });
+        try { palcoImagem.setPointerCapture(e.pointerId); } catch (err) { /* o ponteiro já soltou */ }
+        pinca = 0; if (dedos.size > 1) andou = true;
+    });
+    palcoImagem.addEventListener('pointermove', (e) => {
+        const d = dedos.get(e.pointerId); if (!d) return;
+        const dx = e.clientX - d.x; const dy = e.clientY - d.y; d.x = e.clientX; d.y = e.clientY;
+        if (Math.hypot(d.x - d.ix, d.y - d.iy) > 5) andou = true;
+        if (dedos.size === 1) { if (andou && zoomImagem.z > 1) mudarZoom({ z: zoomImagem.z, x: zoomImagem.x + dx, y: zoomImagem.y + dy }); return; }
+        const [a, b] = [...dedos.values()]; const agora = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinca > 0) aproximar(agora / pinca, ...doCentro((a.x + b.x) / 2, (a.y + b.y) / 2));
+        pinca = agora;
+    });
+    const soltar = (e) => {
+        const d = dedos.get(e.pointerId); if (!d) return;
+        dedos.delete(e.pointerId); pinca = 0;
+        if (e.type !== 'pointerup' || andou || dedos.size) return;
+        if (!d.naImagem) return fecharImagemAmpliada(); // clicou fora da imagem
+        if (zoomImagem.z > 1) mudarZoom({ z: 1, x: 0, y: 0 }); else aproximar(Math.max(2, Math.min(4, imgAmpliada.naturalWidth / (imgAmpliada.offsetWidth || 1))), ...doCentro(e.clientX, e.clientY));
+    };
+    palcoImagem.addEventListener('pointerup', soltar); palcoImagem.addEventListener('pointercancel', soltar);
+}
+document.getElementById('lightbox-mais').addEventListener('click', () => aproximar(1.5));
+document.getElementById('lightbox-menos').addEventListener('click', () => aproximar(1 / 1.5));
+document.getElementById('lightbox-quanto').addEventListener('click', () => mudarZoom({ z: 1, x: 0, y: 0 }));
 document.getElementById('lightbox-fechar').addEventListener('click', fecharImagemAmpliada);
-document.getElementById('lightbox-imagem').addEventListener('click', (e) => { if (e.target.id === 'lightbox-imagem') fecharImagemAmpliada(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && imagemAmpliada) { e.stopPropagation(); fecharImagemAmpliada(); } }, true);
+document.getElementById('lightbox-imagem').addEventListener('click', (e) => { if (e.target.id === 'lightbox-imagem') fecharImagemAmpliada(); }); // a borda em volta
+document.addEventListener('keydown', (e) => {
+    if (!imagemAmpliada) return;
+    if (e.key === 'Escape') { e.stopPropagation(); fecharImagemAmpliada(); }
+    else if (e.ctrlKey || e.altKey || e.metaKey) { /* atalhos do app */ }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); aproximar(1.5); } else if (e.key === '-') { e.preventDefault(); aproximar(1 / 1.5); } else if (e.key === '0') { e.preventDefault(); mudarZoom({ z: 1, x: 0, y: 0 }); }
+}, true);
 document.getElementById('lightbox-copiar').addEventListener('click', async () => {
     if (!imagemAmpliada) return;
     try {
@@ -1154,7 +1301,7 @@ function criarChat({ container, input, aoSemAcesso }) {
         const textoEl = el.querySelector('.texto-mensagem');
         const emoteSozinho = window.Medalhas.emoteDoCodigo(m.texto);
         if (emoteSozinho) textoEl.replaceChildren(elementoEmote(emoteSozinho, 96));
-        else preencherTextoComLinks(textoEl, String(m.texto || '').slice(0, 2000));
+        else { preencherTextoComLinks(textoEl, String(m.texto || '').slice(0, 2000)); textoEl.classList.toggle('so-emoji', window.Emojis.soEmojis(m.texto)); }
         el.querySelector('.autor-mensagem').after(selosDoNome(m.usuario, 18));
         pintarNome(el.querySelector('.autor-mensagem'), corDoNome(m.usuario));
         if (m.editadoEm) { const ed = document.createElement('span'); ed.className = 'editada'; ed.textContent = '(editada)'; textoEl.appendChild(ed); }
@@ -1163,13 +1310,20 @@ function criarChat({ container, input, aoSemAcesso }) {
         const corpoEl = el.querySelector('.corpo-mensagem');
         if (!m.texto) textoEl.style.display = 'none';
         if (m.imagem || m.imagemRemovida) anexarImagemDaMensagem(corpoEl, m, cfg && cfg.caminho);
-        anexarPreviaDoLink(corpoEl, m.texto);
+        anexarPreviaDoLink(corpoEl, m.texto, (colocar) => {
+            const fundo = noFundo(); const antes = container.scrollHeight; const acima = el.getBoundingClientRect().bottom < container.getBoundingClientRect().top;
+            colocar();
+            if (fundo) descerAoFim(); else if (acima) container.scrollTop += container.scrollHeight - antes; // quem está lendo não pula de lugar
+        });
         const barraReacoes = document.createElement('div');
         barraReacoes.className = 'reacoes-mensagem';
         window.Social.resumoReacoes(m.reacoes, obterIdentidadeUsuario()).forEach((r) => {
             const chip = document.createElement('button');
             chip.className = 'reacao-chip' + (r.minha ? ' minha' : '');
-            chip.title = r.minha ? 'Tirar a sua reação' : 'Reagir também';
+            const quem = window.Social.quemReagiu(r.quem, obterIdentidadeUsuario(), nomeConhecido);
+            chip.title = `${quem}\n${r.minha ? 'Clique para tirar a sua' : 'Clique para reagir também'}`;
+            chip.setAttribute('aria-label', `${r.qtd} ${r.qtd === 1 ? 'reação' : 'reações'}: ${quem}`);
+            chip.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); mostrarNotificacao('Reagiram: ' + quem, 'info'); }); // no celular, segurar o dedo
             chip.innerHTML = '<span class="emo"></span><span class="qtd"></span>';
             const emoteReacao = window.Medalhas.emoteDoCodigo(r.emoji);
             if (emoteReacao) {
@@ -1402,21 +1556,24 @@ function criarChat({ container, input, aoSemAcesso }) {
             mostrarNotificacao('A mensagem não foi enviada: ' + (err && err.message ? err.message : 'erro desconhecido'));
         } finally { enviando = false; }
     }
-    // Emotes grandes (prêmio do ouro): botão ao lado do campo, só para quem já ganhou algum.
+    // Emojis (e os emotes de medalha) ao lado do campo. Emoji entra no texto, onde está o cursor; o emote vai sozinho, grande.
     const botaoEmote = document.createElement('button');
-    botaoEmote.type = 'button'; botaoEmote.className = 'btn-anexar-imagem btn-emote'; botaoEmote.title = 'Mandar um emote'; botaoEmote.setAttribute('aria-label', 'Mandar um emote'); botaoEmote.hidden = true;
+    botaoEmote.type = 'button'; botaoEmote.className = 'btn-anexar-imagem btn-emote'; botaoEmote.textContent = '😀'; botaoEmote.title = 'Emojis e emotes'; botaoEmote.setAttribute('aria-label', 'Emojis e emotes');
     input.after(botaoEmote);
-    document.addEventListener('estrivisor-medalhas', () => {
-        const meus = emotesDoChat(); botaoEmote.hidden = !meus.length;
-        if (meus.length) botaoEmote.replaceChildren(elementoEmote(meus[0].id, 24));
-    });
-    botaoEmote.addEventListener('click', (ev) => { ev.stopPropagation(); abrirSeletorReacao(botaoEmote, async (codigo) => {
-        if (!ativo || !cfg) return;
-        const meu = token;
-        try { const d = await api('POST', cfg.caminho, { texto: codigo, nome: obterNomeUsuario() }); if (meu === token) anexar([d.mensagem], true); }
-        catch (err) { mostrarNotificacao('O emote não foi enviado: ' + err.message); }
-    }, emotesDoChat()); });
-    const ajustarAltura = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+    botaoEmote.addEventListener('click', (ev) => { ev.stopPropagation(); abrirEmojis(botaoEmote, {
+        aoEscolher: (emoji) => {
+            const a = input.selectionStart; const b = input.selectionEnd;
+            if (input.value.length - (b - a) + emoji.length > 2000) return;
+            input.setRangeText(emoji, a, b, 'end'); input.dispatchEvent(new Event('input')); input.focus();
+        },
+        aoMandarEmote: async (codigo) => {
+            if (!ativo || !cfg) return;
+            const meu = token;
+            try { const d = await api('POST', cfg.caminho, { texto: codigo, nome: obterNomeUsuario() }); if (meu === token) anexar([d.mensagem], true); }
+            catch (err) { mostrarNotificacao('O emote não foi enviado: ' + err.message); }
+        },
+    }); });
+    const ajustarAltura = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight + 2, 160) + 'px'; }; // + 2 da borda: sem isso sobra uma barra de rolagem
     input.addEventListener('input', ajustarAltura);
     input.addEventListener('keydown', (e) => {
         // Como no Discord: Enter envia, Shift+Enter quebra a linha.
@@ -2525,7 +2682,7 @@ async function iniciarTransmissao() {
         } catch (e) { if (!e.trocado) mostrarNotificacao('A transmissão começou, mas sem som: ' + e.message); }
     }
 
-    fonteTransmitida = { id: fonteId, nome: nomesDasFontes.get(fonteId) || '' };
+    fonteTransmitida = { id: fonteId, nome: nomesDasFontes.get(fonteId) || '', som: modoSom === 'nenhum' ? 'Sem som' : modoSom === 'programa' && fonteId.startsWith('window:') ? 'Som do programa' : 'Som do PC' };
 
     if (publicacao && publicacao.videoTrack) {
         idTileLocal = publicacao.trackSid;
@@ -2791,11 +2948,40 @@ function marcarTransmissao(ativa) {
     if (mudou) { controlarPreviaDaTela(ativa); fazerPing(); } // "AO VIVO" pros outros sem esperar o próximo aviso
     document.getElementById('btn-transmitir-voz').style.display = ativa ? 'none' : 'inline-block';
     document.getElementById('btn-parar-voz').style.display = ativa ? 'inline-block' : 'none';
+    if (!ativa) previaPedida = false;
+    atualizarBarraNoAr();
     document.getElementById('select-qualidade').disabled = ativa;
     document.getElementById('btn-tela-rodape').classList.toggle('ativo', ativa);
     atualizarPresencaDiscord();
     renderizarPalcoLigacao();
 }
+
+// Linha de cima enquanto transmite: o que está no ar, trocar, prévia e parar.
+function atualizarBarraNoAr() {
+    const noAr = transmitindoAgora && Boolean(fonteTransmitida);
+    document.getElementById('barra-controles-voz').classList.toggle('ao-vivo', noAr);
+    if (!noAr) return;
+    const nome = nomeDaFonteNoAr();
+    const el = document.getElementById('no-ar-fonte'); el.textContent = nome; el.parentElement.title = 'Transmitindo ' + (fonteTransmitida.nome || nome);
+    const som = document.getElementById('no-ar-som'); som.textContent = fonteTransmitida.som || ''; som.title = 'Para mudar o som, pare a transmissão e escolha antes de começar de novo.';
+    const b = document.getElementById('btn-previa-minha'); const escondida = minhaTelaEscondida();
+    b.textContent = escondida ? 'Ver prévia' : 'Esconder prévia';
+    b.style.display = escondida && [...tiles.values()].every((i) => i.ehVoce && i.origem === 'tela') ? 'none' : ''; // aí o botão está no cartão
+    b.title = escondida ? 'Mostrar aqui o que você está transmitindo' : 'Esconde só aqui. Os outros continuam vendo.';
+}
+function nomeDaFonteNoAr() { return limparTituloJanela(fonteTransmitida && fonteTransmitida.nome) || 'a tela'; }
+document.getElementById('btn-previa-minha').addEventListener('click', () => definirEsconderMinhaTela(!minhaTelaEscondida()));
+// Trocar: a mesma lista de antes, num menu. Escolher faz o que a lista fazia (troca a transmissão na hora).
+document.getElementById('btn-trocar-fonte').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect(); const sel = document.getElementById('select-fontes');
+    try { await listarJanelasDoSistema(); } catch (err) { return mostrarNotificacao('Erro ao atualizar a lista: ' + err.message); }
+    if (!transmitindoAgora) return;
+    const atual = fonteTransmitida && fonteTransmitida.id; const encurtar = (t, n) => (t.length > n ? t.slice(0, n - 1).replace(/…$/, '').trimEnd() + '…' : t);
+    const item = ([id, nome]) => ({ id: 'fonte', rotulo: encurtar(limparTituloJanela(nome), 42) || 'Sem nome', dica: nome, marcado: id === atual, acao: () => { if (id === atual) return; sel.value = id; sel.dispatchEvent(new Event('change')); } });
+    const todas = [...nomesDasFontes]; const telas = todas.filter(([id]) => /^screen:/.test(id)); const janelas = todas.filter(([id]) => !/^screen:/.test(id));
+    abrirMenu(r.left, r.bottom + 4, () => ({ cabecalho: 'Transmitir outra coisa', itens: [...telas.map(item), ...(telas.length && janelas.length ? [{ separador: true }] : []), ...janelas.map(item)] }));
+});
 
 async function comecarTransmissao() {
     try {
@@ -2843,6 +3029,18 @@ function descreverCodificador(r, mimeType) {
     return codec || onde;
 }
 
+// O que aparece no quadro: só o que interessa. O texto técnico fica ao passar o mouse.
+function resumoDiagnostico(r) {
+    const partes = [];
+    if (r.frameHeight) partes.push(r.frameHeight + 'p');
+    if (r.framesPerSecond !== undefined) partes.push(Math.round(r.framesPerSecond) + ' FPS');
+    const aviso = { cpu: '⚠️ PC no limite', bandwidth: '⚠️ Internet no limite' }[r.qualityLimitationReason];
+    if (aviso) partes.push(aviso);
+    return partes.join(' · ');
+}
+let ultimoDiagnostico = { resumo: '', completo: '' };
+function mostrarDiagnostico(el) { if (el) { el.textContent = ultimoDiagnostico.resumo; el.title = ultimoDiagnostico.completo; } }
+
 function textoDiagnostico(r, mimeType) {
     const fps = r.framesPerSecond !== undefined ? Math.round(r.framesPerSecond) : '—';
     const tamanho = r.frameWidth && r.frameHeight ? `${r.frameWidth}×${r.frameHeight}` : '—';
@@ -2864,13 +3062,14 @@ function iniciarDiagnostico(publicacao) {
             // O nome do codec (ex.: video/H264) vem num relatório separado, ligado pelo id.
             const codecs = new Map();
             relatorios.forEach((r) => { if (r.type === 'codec') codecs.set(r.id, r.mimeType); });
-            const el = document.getElementById('diagnostico-' + idTileLocal);
-            if (el) el.textContent = textoDiagnostico(relatorio, codecs.get(relatorio.codecId));
+            ultimoDiagnostico = { resumo: resumoDiagnostico(relatorio), completo: textoDiagnostico(relatorio, codecs.get(relatorio.codecId)).replace(/^· /, '') };
+            mostrarDiagnostico(document.getElementById('diagnostico-' + idTileLocal));
         } catch (err) { /* silencioso */ }
     }, 2000);
 }
 function pararDiagnostico() {
     if (intervaloDiagnostico) { clearInterval(intervaloDiagnostico); intervaloDiagnostico = null; }
+    ultimoDiagnostico = { resumo: '', completo: '' };
 }
 
 // ---------- Microfone ----------
@@ -3580,7 +3779,7 @@ function fecharMenuAoClicarFora(e) {
     if (menuContextoAberto && !menuContextoAberto.contains(e.target)) fecharMenuContexto();
 }
 function fecharMenuComEsc(e) {
-    if (e.key === 'Escape') fecharMenuContexto();
+    if (e.key === 'Escape') { e.stopImmediatePropagation(); fecharMenuContexto(); } // o Esc fecha só o menu, não a tela que está atrás
 }
 
 function abrirMenu(x, y, construir) {
@@ -3775,8 +3974,8 @@ function abrirMenuContexto(identity, nome, ehVoce, x, y, estaTransmitindo) {
             itens.push({ id: 'som-tela-mudo', rotulo: vol.compartilhamento === 0 ? '🔈 Voltar o som da transmissão' : '🔇 Tirar o som da transmissão', mantemAberto: true, acao: () => definirVolume(identity, 'compartilhamento', vol.compartilhamento === 0 ? 100 : 0) });
             if (tela) {
                 itens.push({ id: 'tela-cheia', rotulo: '⛶ Ver a transmissão em tela cheia', acao: () => {
-                    const el = document.getElementById('tile-' + tela.sid);
-                    if (el && el.requestFullscreen) el.requestFullscreen().catch(() => mostrarNotificacao('Não consegui abrir em tela cheia.'));
+                    if (telasOcultas.has(tela.sid)) alternarTelaOculta(tela.sid);
+                    if (document.getElementById('grade-video').offsetParent) abrirEmTelaCheia(tela.sid);
                     else mostrarNotificacao('Abra a área da chamada para ver a transmissão.');
                 } });
                 itens.push({ id: 'pip', rotulo: '⧉ Ver numa janelinha (por cima de tudo)', acao: () => { if (tela.videoEl && tela.videoEl.requestPictureInPicture) tela.videoEl.requestPictureInPicture().catch(() => mostrarNotificacao('Não consegui abrir a janelinha.')); } });
@@ -3870,7 +4069,7 @@ function abrirPainelAudio(identity, nome, ehVoce, x, y, estaTransmitindo, ancora
         }
     }
 
-    document.body.appendChild(painel);
+    (document.fullscreenElement || document.body).appendChild(painel); // em tela cheia, só o que está dentro dela aparece
     painel.style.left = '0px'; painel.style.top = '0px';
     const rect = painel.getBoundingClientRect();
     let left, top;
@@ -3901,33 +4100,31 @@ function criarElementoTile(trackSid, info, grande) {
 
     const btnTelaCheia = document.createElement('button');
     btnTelaCheia.className = 'btn-tela-cheia';
-    btnTelaCheia.title = 'Tela cheia';
-    btnTelaCheia.innerHTML = '⤢';
-    // Tela cheia no quadro inteiro (não só no vídeo), pra o controle de volume continuar disponível.
+    btnTelaCheia.title = 'Tela cheia'; btnTelaCheia.setAttribute('aria-label', 'Tela cheia');
+    btnTelaCheia.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+    if (document.fullscreenElement) { btnTelaCheia.title = 'Sair da tela cheia (Esc)'; btnTelaCheia.setAttribute('aria-label', btnTelaCheia.title); btnTelaCheia.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>'; }
+    // Quem fica em tela cheia é a ÁREA das transmissões, mostrando só este quadro (telaCheiaDe). Se fosse o quadro,
+    // qualquer redesenho (alguém entrar, começar a transmitir...) tirava ele da página e a tela cheia fechava sozinha.
     btnTelaCheia.addEventListener('click', (e) => {
         e.stopPropagation();
         if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-        if (!tile.requestFullscreen) return mostrarNotificacao('Tela cheia não disponível aqui.');
-        tile.requestFullscreen().catch(() => mostrarNotificacao('Não consegui abrir em tela cheia. Tente o botão de ampliar (⛶).'));
+        abrirEmTelaCheia(trackSid);
     });
     tile.appendChild(btnTelaCheia);
 
-    // Ampliar: esconde as colunas laterais e deixa a transmissão ocupar a janela toda (Esc volta).
-    const btnCinema = document.createElement('button');
-    btnCinema.className = 'btn-tela-cheia cinema';
-    btnCinema.title = document.body.classList.contains('modo-cinema') ? 'Voltar ao normal (Esc)' : 'Ampliar: esconde as colunas e usa a janela toda';
-    btnCinema.innerHTML = document.body.classList.contains('modo-cinema') ? '⤡' : '⛶';
-    btnCinema.addEventListener('click', (e) => { e.stopPropagation(); alternarModoCinema(); });
-    tile.appendChild(btnCinema);
-
-    if (document.pictureInPictureEnabled) {
-        const btnPip = document.createElement('button');
-        btnPip.className = 'btn-tela-cheia pip';
-        btnPip.title = 'Janela flutuante';
-        btnPip.innerHTML = '⧉';
-        btnPip.addEventListener('click', (e) => { e.stopPropagation(); info.videoEl.requestPictureInPicture().catch(() => {}); });
-        tile.appendChild(btnPip);
-    }
+    // O resto fica no "⋯": desenhar, janela flutuante e ampliar na janela.
+    const btnMais = document.createElement('button');
+    btnMais.className = 'btn-tela-cheia mais'; btnMais.title = 'Mais opções'; btnMais.setAttribute('aria-label', 'Mais opções'); btnMais.setAttribute('aria-haspopup', 'menu');
+    btnMais.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+    btnMais.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = btnMais.getBoundingClientRect(); const ampliado = document.body.classList.contains('modo-cinema'); const itens = [];
+        if (tile.alternarDesenho) itens.push({ id: 'desenhar', rotulo: tile.querySelector('.canvas-desenho.ativo') ? 'Parar de desenhar' : 'Desenhar na tela', dica: 'Todos na chamada veem o desenho', acao: () => tile.alternarDesenho() });
+        if (document.pictureInPictureEnabled && !ehCelular()) itens.push({ id: 'flutuante', rotulo: 'Janela flutuante', dica: 'Fica por cima dos outros programas', acao: () => info.videoEl.requestPictureInPicture().catch(() => {}) });
+        if (!document.fullscreenElement) itens.push({ id: 'ampliar', rotulo: ampliado ? 'Voltar ao normal (Esc)' : 'Ampliar na janela', dica: 'Esconde as colunas e usa a janela toda', acao: () => alternarModoCinema() });
+        abrirMenu(r.right - 240, r.bottom + 4, () => ({ itens }));
+    });
+    tile.appendChild(btnMais);
 
     const rotulo = document.createElement('div');
     rotulo.className = 'tile-rotulo';
@@ -3947,6 +4144,7 @@ function criarElementoTile(trackSid, info, grande) {
         const diag = document.createElement('span');
         diag.className = 'diagnostico-info';
         diag.id = 'diagnostico-' + trackSid;
+        mostrarDiagnostico(diag);
         rotulo.appendChild(diag);
     }
     tile.appendChild(rotulo);
@@ -4039,9 +4237,15 @@ function ligarZoomNoTile(tile, sid, video) {
 
 // ---------- Tela cheia com todas as transmissões ----------
 // Diferente do ⤢ de cada tela: aqui a área inteira (todas as telas que você está vendo) vai pro monitor todo.
+var telaCheiaDe = null; // trackSid do quadro que está sozinho em tela cheia (null = todas juntas, ou fora dela)
+function abrirEmTelaCheia(sid) {
+    telaCheiaDe = sid;
+    document.getElementById('grade-video').requestFullscreen().catch(() => { telaCheiaDe = null; mostrarNotificacao('Não consegui abrir em tela cheia. Tente "Ampliar na janela", no botão ⋯.'); });
+}
 function alternarTelaCheiaTodas() {
     const grade = document.getElementById('grade-video');
     if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+    telaCheiaDe = null;
     grade.requestFullscreen().catch(() => mostrarNotificacao('Não consegui abrir em tela cheia.'));
 }
 {
@@ -4052,10 +4256,16 @@ function alternarTelaCheiaTodas() {
         if (document.fullscreenElement !== grade) return;
         grade.classList.add('mostrar-barra');
         clearTimeout(timer);
-        timer = setTimeout(() => grade.classList.remove('mostrar-barra'), 2500);
+        // Com o mouse parado num botão, um menu aberto ou desenhando, os controles (e o ponteiro) ficam.
+        const esconder = () => {
+            if (document.fullscreenElement === grade && grade.querySelector('.menu-contexto, .painel-audio-pessoa, button:hover, .tile-volume:hover, .barra-transmissoes:hover, .canvas-desenho.ativo')) { timer = setTimeout(esconder, 1000); return; }
+            grade.classList.remove('mostrar-barra');
+        };
+        timer = setTimeout(esconder, 2500);
     });
     document.addEventListener('fullscreenchange', () => {
-        if (document.fullscreenElement !== grade) grade.classList.remove('mostrar-barra');
+        fecharMenuContexto(); // o menu mora dentro do que está em tela cheia: ao entrar ou sair, fecha
+        if (document.fullscreenElement !== grade) { grade.classList.remove('mostrar-barra'); telaCheiaDe = null; }
         if (tiles.size) renderizarVideo(); // atualiza o botão "Tela cheia"/"Sair da tela cheia"
     });
 }
@@ -4136,30 +4346,21 @@ function barraTransmissoes() {
     const titulo = document.createElement('span');
     titulo.className = 'bt-titulo';
     titulo.textContent = tilesVisiveis.size === tiles.size
-        ? `📺 ${tiles.size} ${tiles.size === 1 ? 'transmissão' : 'transmissões'}`
-        : `📺 vendo ${tilesVisiveis.size} de ${tiles.size}`;
+        ? `${tiles.size} ${tiles.size === 1 ? 'transmissão' : 'transmissões'}`
+        : `Vendo ${tilesVisiveis.size} de ${tiles.size}`;
     barra.appendChild(titulo);
     // Escolher quais telas ver (e esconder a sua).
     const escolher = document.createElement('button');
     escolher.type = 'button'; escolher.className = 'bt-escolher';
-    escolher.textContent = '👁 Escolher telas ▾';
+    escolher.textContent = 'Escolher telas ▾';
     escolher.title = 'Escolher quais transmissões você quer ver';
     escolher.addEventListener('click', (e) => { e.stopPropagation(); abrirMenuEscolherTelas(escolher); });
     barra.appendChild(escolher);
-    const minha = [...tiles.values()].find((i) => i.ehVoce && i.origem === 'tela');
-    if (minha) {
-        const b = document.createElement('button');
-        b.type = 'button'; b.className = 'bt-minha' + (esconderMinhaTela ? ' ativo' : '');
-        b.textContent = esconderMinhaTela ? '🙈 Minha tela escondida' : '🙈 Não ver a minha tela';
-        b.title = esconderMinhaTela ? 'Clique pra voltar a ver a sua transmissão' : 'Esconde a sua própria transmissão daqui (os outros continuam vendo)';
-        b.addEventListener('click', () => definirEsconderMinhaTela(!esconderMinhaTela));
-        barra.appendChild(b);
-    }
     if (tilesVisiveis.size >= 1) {
         const cheia = document.createElement('button');
         const emCheia = document.fullscreenElement === document.getElementById('grade-video');
         cheia.type = 'button'; cheia.className = 'bt-cheia';
-        cheia.textContent = emCheia ? '⤡ Sair da tela cheia' : '⛶ Tela cheia';
+        cheia.textContent = emCheia ? 'Sair da tela cheia' : 'Tela cheia';
         cheia.title = emCheia ? 'Voltar ao normal (Esc)' : 'Todas as telas que você está vendo ocupam o monitor inteiro';
         cheia.addEventListener('click', alternarTelaCheiaTodas);
         barra.appendChild(cheia);
@@ -4167,7 +4368,7 @@ function barraTransmissoes() {
     if (tilesVisiveis.size < 2) return barra; // com 0 ou 1 tela visível não tem "lado a lado"
     const seg = document.createElement('div');
     seg.className = 'segmentado bt-modos';
-    [['juntas', '▦ Lado a lado', 'Assistir todas ao mesmo tempo'], ['uma', '▣ Uma por vez', 'Uma grande e as outras em miniatura']].forEach(([modo, txt, dica]) => {
+    [['juntas', 'Lado a lado', 'Assistir todas ao mesmo tempo'], ['uma', 'Uma por vez', 'Uma grande e as outras em miniatura']].forEach(([modo, txt, dica]) => {
         const b = document.createElement('button');
         b.type = 'button'; b.textContent = txt; b.title = dica;
         if ((modo === 'juntas') === juntas) b.classList.add('ativo');
@@ -4181,7 +4382,7 @@ function barraTransmissoes() {
     barra.appendChild(seg);
     if (juntas) {
         const igual = document.createElement('button');
-        igual.type = 'button'; igual.className = 'bt-igualar'; igual.textContent = '↔ Mesmo tamanho';
+        igual.type = 'button'; igual.className = 'bt-igualar'; igual.textContent = 'Mesmo tamanho';
         igual.title = 'Deixar todas as telas do mesmo tamanho';
         igual.addEventListener('click', igualarTiles);
         barra.appendChild(igual);
@@ -4198,22 +4399,26 @@ function barraTransmissoes() {
 // Uma tela escondida também deixa de ser baixada (o app para de receber o vídeo dela) e o som dela fica mudo.
 var CHAVE_ESCONDER_MINHA = 'estrivisor_esconder_minha_tela';
 var esconderMinhaTela = (() => { try { return localStorage.getItem(CHAVE_ESCONDER_MINHA) === '1'; } catch (e) { return false; } })();
+// Transmitindo a TELA INTEIRA com o app aberto nela, a sua prévia vira um espelho sem fim: começa escondida
+// (só aqui; os outros veem normal). "Ver prévia" mostra, e vale até parar de transmitir.
+var previaPedida = false;
+function minhaTelaEscondida() { return esconderMinhaTela || (!previaPedida && Boolean(fonteTransmitida) && /^screen:/.test(fonteTransmitida.id)); }
 var telasOcultas = new Set(); // trackSid das transmissões dos outros que você escondeu
 var tilesVisiveis = new Map();
 
 function tileOculto(trackSid, info) {
-    if (info.ehVoce) return esconderMinhaTela && info.origem === 'tela';
+    if (info.ehVoce) return info.origem === 'tela' && minhaTelaEscondida();
     return telasOcultas.has(trackSid);
 }
 function definirEsconderMinhaTela(sim) {
-    esconderMinhaTela = Boolean(sim);
+    esconderMinhaTela = Boolean(sim); previaPedida = !esconderMinhaTela;
     try { localStorage.setItem(CHAVE_ESCONDER_MINHA, esconderMinhaTela ? '1' : '0'); } catch (e) { /* vale até fechar */ }
     renderizarVideo();
 }
 function alternarTelaOculta(trackSid) {
     const info = tiles.get(trackSid);
     if (!info) return;
-    if (info.ehVoce) { definirEsconderMinhaTela(!esconderMinhaTela); return; }
+    if (info.ehVoce) { definirEsconderMinhaTela(!minhaTelaEscondida()); return; }
     if (telasOcultas.has(trackSid)) telasOcultas.delete(trackSid); else telasOcultas.add(trackSid);
     if (info.identidade) aplicarAudioDePessoa(info.identidade);
     renderizarVideo();
@@ -4222,7 +4427,7 @@ function mostrarTodasAsTelas() {
     const afetados = [...telasOcultas].map((sid) => tiles.get(sid)).filter(Boolean);
     telasOcultas.clear();
     afetados.forEach((i) => i.identidade && aplicarAudioDePessoa(i.identidade));
-    if (esconderMinhaTela) definirEsconderMinhaTela(false); else renderizarVideo();
+    if (minhaTelaEscondida()) definirEsconderMinhaTela(false); else renderizarVideo();
 }
 // Som da transmissão de alguém fica mudo se você escondeu a tela dele.
 function telaDePessoaEscondida(identidade) {
@@ -4248,20 +4453,42 @@ function abrirMenuEscolherTelas(botao) {
     });
 }
 
+function cartaoNoAr() {
+    const c = elemento('div', 'cartao-no-ar');
+    c.innerHTML = '<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+    c.append(elemento('b', '', 'Você está transmitindo ' + (/^screen:/.test((fonteTransmitida || {}).id) ? 'a ' : '') + nomeDaFonteNoAr()), elemento('p', '', 'Quem está na chamada vê normalmente. A prévia só está escondida aqui para você.'));
+    const diag = elemento('span', 'diagnostico-info'); diag.id = 'diagnostico-' + idTileLocal; mostrarDiagnostico(diag);
+    const b = elemento('button', '', 'Ver prévia'); b.type = 'button'; b.addEventListener('click', () => definirEsconderMinhaTela(false));
+    c.append(diag, b);
+    return c;
+}
+
+// Troca o modo da área sem perder o estado de tela cheia (no celular ela é uma classe) nem os controles à mostra.
+function classeDaGrade(grade, classe) {
+    const manter = ['tela-cheia-celular', 'mostrar-barra'].filter((c) => grade.classList.contains(c));
+    grade.className = [classe, ...manter].join(' ');
+}
 function renderizarVideo() {
     const grade = document.getElementById('grade-video');
     grade.innerHTML = '';
-    tilesVisiveis = new Map([...tiles].filter(([sid, info]) => !tileOculto(sid, info)));
+    const soUm = Boolean(telaCheiaDe) && tiles.has(telaCheiaDe) && document.fullscreenElement === grade;
+    tilesVisiveis = new Map([...tiles].filter(([sid, info]) => (soUm ? sid === telaCheiaDe : !tileOculto(sid, info))));
     // Pausa quem está escondido: o vídeo sai da tela e o app para de baixar (economiza internet).
     tiles.forEach((info, sid) => { if (!tilesVisiveis.has(sid) && info.videoEl && info.videoEl.isConnected) info.videoEl.remove(); });
-    const comBarra = tiles.size >= 2 || [...tiles.values()].some((i) => i.ehVoce && i.origem === 'tela');
+    atualizarBarraNoAr();
+    const comBarra = tiles.size >= 2 && !soUm;
     if (tiles.size === 0) {
-        grade.className = 'grade-video';
+        classeDaGrade(grade, 'grade-video');
         grade.innerHTML = '<div class="placeholder-vazio"><div class="icone">▢</div>Nenhuma transmissão ativa neste canal</div>';
         return;
     }
+    if (tilesVisiveis.size === 0 && [...tiles.values()].every((i) => i.ehVoce)) { // só a sua, e a prévia está escondida
+        classeDaGrade(grade, 'grade-video modo-juntas');
+        grade.appendChild(cartaoNoAr());
+        return;
+    }
     if (tilesVisiveis.size === 0) {
-        grade.className = 'grade-video modo-juntas';
+        classeDaGrade(grade, 'grade-video modo-juntas');
         grade.appendChild(barraTransmissoes());
         const vazio = document.createElement('div');
         vazio.className = 'placeholder-vazio';
@@ -4273,14 +4500,14 @@ function renderizarVideo() {
     if (tilesVisiveis.size === 1) {
         const [trackSid, info] = [...tilesVisiveis.entries()][0];
         if (comBarra) {
-            grade.className = 'grade-video modo-juntas';
+            classeDaGrade(grade, 'grade-video modo-juntas');
             grade.appendChild(barraTransmissoes());
             const fileira = document.createElement('div');
             fileira.className = 'fileira-juntas';
             fileira.appendChild(criarElementoTile(trackSid, info, true));
             grade.appendChild(fileira);
         } else {
-            grade.className = 'grade-video';
+            classeDaGrade(grade, 'grade-video');
             grade.appendChild(criarElementoTile(trackSid, info, true));
         }
         return;
@@ -4288,7 +4515,7 @@ function renderizarVideo() {
     if (trackEmFoco && !tilesVisiveis.has(trackEmFoco)) trackEmFoco = null;
     if (tileEscolhido && !tilesVisiveis.has(tileEscolhido)) tileEscolhido = null;
     if (trackEmFoco) {
-        grade.className = 'grade-video modo-foco';
+        classeDaGrade(grade, 'grade-video modo-foco');
         grade.appendChild(barraTransmissoes());
         grade.appendChild(criarElementoTile(trackEmFoco, tilesVisiveis.get(trackEmFoco), true));
         const linha = document.createElement('div');
@@ -4296,7 +4523,7 @@ function renderizarVideo() {
         tilesVisiveis.forEach((info, trackSid) => { if (trackSid !== trackEmFoco) linha.appendChild(criarElementoTile(trackSid, info, false)); });
         grade.appendChild(linha);
     } else {
-        grade.className = 'grade-video modo-juntas';
+        classeDaGrade(grade, 'grade-video modo-juntas');
         grade.appendChild(barraTransmissoes());
         const fileira = document.createElement('div');
         const n = tilesVisiveis.size;
@@ -4324,6 +4551,8 @@ function removerTile(trackSid) {
     zoomTiles.delete(trackSid);
     if (tileEscolhido === trackSid) tileEscolhido = null;
     if (trackEmFoco === trackSid) trackEmFoco = null;
+    // Acabou a transmissão que estava em tela cheia (ou a última de todas): volta para a janela.
+    if ((telaCheiaDe === trackSid || tiles.size === 0) && document.fullscreenElement === document.getElementById('grade-video')) document.exitFullscreen().catch(() => {});
     if (tiles.size === 0 && document.body.classList.contains('modo-cinema')) { alternarModoCinema(false); return; } // acabou a transmissão: volta ao normal
     renderizarVideo();
 }
@@ -5358,18 +5587,22 @@ function pintarNome(el, cor) { if (el) CORES_DE_NOME.forEach((c) => el.classList
 const corDoNome = (usuario) => (visuaisMembros.get(String(usuario)) || {}).cor || '';
 const molduraDe = (usuario) => (visuaisMembros.get(String(usuario)) || {}).moldura || '';
 const ehFundadorDoApp = (usuario) => (cargosMembros.get(String(usuario)) || []).includes('fundador');
-// Selos ao lado do nome: Fundador e Pioneiro.
-function selosDoNome(usuario, t = 20) {
+// Selos ao lado do nome: Fundador, Pioneiro e a medalha escolhida. quais = 'especiais' (só os dois) ou 'escolhida'.
+function selosDoNome(usuario, t = 20, quais = '') {
     const v = visuaisMembros.get(String(usuario));
     const saida = document.createDocumentFragment();
-    const por = (id, dica, nivel = 0) => { const s = document.createElement('span'); s.className = 'selo-nome'; s.title = dica; s.innerHTML = window.Medalhas.medalha(id, nivel, nivel || /^[st]_/.test(id) ? t + 6 : t); saida.appendChild(s); };
-    if (temVisuais && ehFundadorDoApp(usuario)) por('fundador', CARGOS.fundador.dica);
-    if (v && v.pioneiro) por('pioneiro', `Pioneiro nº ${v.pioneiro}: está aqui desde os primórdios.`);
-    if (v && v.destaque) por(v.destaque, tituloDaMedalha(usuario, v.destaque), v.destaqueNivel);
+    const por = (id, medalha, nivel = 0) => { const s = document.createElement('span'); s.className = 'selo-nome'; dicaDeMedalha(s, { id, nivel, ...medalha }); s.innerHTML = window.Medalhas.medalha(id, nivel, nivel || /^[st]_/.test(id) ? t + 6 : t); saida.appendChild(s); };
+    if (quais !== 'escolhida' && temVisuais && ehFundadorDoApp(usuario)) por('fundador', { titulo: 'Fundador', desc: 'Criou e administra o Estrivisor.', unico: true });
+    if (quais !== 'escolhida' && v && v.pioneiro) por('pioneiro', { titulo: `Pioneiro nº ${v.pioneiro}`, desc: 'Está aqui desde os primórdios.', unico: true });
+    if (quais !== 'especiais' && v && v.destaque) por(v.destaque, (conquistasMembros.get(String(usuario)) || []).find((c) => c.id === v.destaque) || { titulo: '' }, v.destaqueNivel);
     return saida;
 }
-const tituloDaMedalha = (usuario, id) => ((conquistasMembros.get(String(usuario)) || []).find((c) => c.id === id) || {}).titulo || '';
 const nivelPorExtenso = (c) => (c.temporada ? 'temporada' : '') ||  (c.secreta ? 'secreta' : c.unico || c.niveis === 1 ? '' : (window.Medalhas.NIVEIS[c.nivel] || '').toLowerCase());
+// Passar o mouse numa medalha da lista: o nome e como se ganha. (Quantas pessoas têm fica só no perfil.)
+function dicaDeMedalha(el, c) {
+    const nivel = nivelPorExtenso(c);
+    el.title = [c.titulo + (nivel ? ' (' + nivel + ')' : ''), c.desc || (c.secreta ? 'Só quem ganhou sabe como.' : '')].filter(Boolean).join('\n');
+}
 function raridade(id) {
     const n = quantosTem[id]; const total = (servidorAtual.membros || []).length;
     if (!n || !total) return '';
@@ -5905,7 +6138,7 @@ function pingarOutrosServidores() {
             avatar: avatarUsuarioAtual || undefined,
             status: statusPersonalizado || undefined,
             ...dadosDePerfilParaPing(),
-            canalVoz: vozConectada() && canalVozAtual && !canalVozAtual.chamada ? canalVozAtual.id : null
+            canalVoz: null // a chamada é sempre no servidor aberto
         }).then((d) => registrarUltimasServidor(s.id, d && d.ultimas)).catch(() => {});
     });
 }
@@ -5938,7 +6171,7 @@ async function carregarConquistasMembros() {
         const mapa = new Map();
         Object.entries((d && d.pessoas) || {}).slice(0, 60).forEach(([usuario, lista]) => {
             const limpas = (Array.isArray(lista) ? lista : []).slice(0, 40)
-                .map((c) => ({ id: String((c && c.id) || '').slice(0, 20), nivel: Math.min(3, Number(c && c.nivel) || 0), secreta: c && c.secreta === true, temporada: c && c.temporada === true, unico: c && c.unico === true, icone: String((c && c.icone) || '').slice(0, 8), titulo: String((c && c.titulo) || '').slice(0, 40) })).filter((c) => c.icone);
+                .map((c) => ({ id: String((c && c.id) || '').slice(0, 20), nivel: Math.min(3, Number(c && c.nivel) || 0), secreta: c && c.secreta === true, temporada: c && c.temporada === true, unico: c && c.unico === true, icone: String((c && c.icone) || '').slice(0, 8), titulo: String((c && c.titulo) || '').slice(0, 40), desc: String((c && c.desc) || '').slice(0, 120) })).filter((c) => c.icone);
             if (limpas.length) mapa.set(String(usuario), limpas);
         });
         conquistasMembros = mapa;
@@ -5962,42 +6195,36 @@ async function carregarConquistasMembros() {
     } catch (e) { /* servidor antigo ou sem internet: fica sem as medalhas */ }
 }
 // Selos de cargo (Fundador, Moderador, Dono) e, depois, as medalhas ganhas.
+// Cargo ao lado do nome: o dono é uma coroa; os outros, uma palavra curta.
 function seloCargo(c) {
     const s = document.createElement('span');
     s.className = 'selo-cargo ' + CARGOS[c].classe;
-    s.textContent = CARGOS[c].texto;
-    s.title = CARGOS[c].dica;
+    if (c === 'dono') s.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>';
+    else s.textContent = c === 'moderador' ? 'Mod' : 'Fundador';
+    s.title = CARGOS[c].dica; s.setAttribute('role', 'img'); s.setAttribute('aria-label', CARGOS[c].dica);
     return s;
 }
+// Os cargos que ficam ao lado do nome. O Fundador virou medalha (na fila de baixo).
+function cargosDoNome(usuario) {
+    const f = document.createDocumentFragment();
+    cargosDe(usuario).filter((c) => !(temVisuais && c === 'fundador')).forEach((c) => f.appendChild(seloCargo(c)));
+    return f;
+}
+// A fila embaixo do nome: Fundador e Pioneiro, um risquinho e as 3 melhores medalhas. Todas aparecem no perfil.
 function linhaConquistas(usuario, { quantas = 3 } = {}) {
-    const destaque = (visuaisMembros.get(String(usuario)) || {}).destaque; // já está ao lado do nome: não repete embaixo
-    const todas = conquistasMembros.get(String(usuario));
-    const lista = todas && destaque ? todas.filter((c) => c.id !== destaque) : todas;
-    const cargos = cargosDe(usuario).filter((c) => !(temVisuais && c === 'fundador')); // o Fundador virou medalha, ao lado do nome
-    const comMedalhas = Boolean(lista && lista.length) && quantas > 0;
-    if (!comMedalhas && !cargos.length) return null;
-    // Cargo em uma linha, medalhas na de baixo: ficam alinhadas em todo mundo.
-    const linhas = document.createDocumentFragment();
-    const novaLinha = () => { const l = document.createElement('span'); l.className = 'linha-cargos'; linhas.appendChild(l); return l; };
-    if (cargos.length) { const l = novaLinha(); cargos.forEach((c) => l.appendChild(seloCargo(c))); }
-    if (comMedalhas) { // na lista vão poucas, pra não poluir; todas aparecem no perfil e ao passar o mouse
-        const el = document.createElement('span');
-        el.className = 'legenda-conquistas';
-        if (lista[0].id && window.Medalhas.medalha(lista[0].id, lista[0].nivel)) {
-            el.className = 'fila-medalhas';
-            lista.slice(0, quantas).forEach((c) => {
-                const m = elementoMedalha(c.id, c.nivel, 32); const nivel = nivelPorExtenso(c);
-                m.title = [c.titulo + (nivel ? ' (' + nivel + ')' : ''), raridade(c.id)].filter(Boolean).join('\n');
-                el.appendChild(m);
-            });
-            novaLinha().appendChild(el);
-            return linhas;
-        }
-        el.textContent = lista.slice(0, quantas).map((c) => c.icone).join('') + (lista.length > quantas ? ` +${lista.length - quantas}` : '');
-        el.title = lista.map((c) => `${c.icone} ${c.titulo}`).join('\n');
-        novaLinha().appendChild(el);
+    const v = visuaisMembros.get(String(usuario)) || {};
+    const lista = (conquistasMembros.get(String(usuario)) || []).filter((c) => c.id !== v.destaque || !c.id); // a destacada já está ao lado do nome
+    const linha = document.createElement('span'); linha.className = 'fila-medalhas';
+    if (lista.length && !(lista[0].id && window.Medalhas.medalha(lista[0].id, lista[0].nivel))) { // servidor antigo: só os ícones
+        linha.className = 'legenda-conquistas';
+        linha.textContent = lista.slice(0, quantas).map((c) => c.icone).join('') + (lista.length > quantas ? ` +${lista.length - quantas}` : '');
+        linha.title = lista.map((c) => `${c.icone} ${c.titulo}`).join('\n');
+        return linha;
     }
-    return linhas;
+    linha.appendChild(selosDoNome(usuario, 24, 'especiais'));
+    if (linha.childNodes.length && lista.length) { const r = document.createElement('i'); r.className = 'risco'; linha.appendChild(r); }
+    lista.slice(0, quantas).forEach((c) => { const m = elementoMedalha(c.id, c.nivel, 29); dicaDeMedalha(m, c); linha.appendChild(m); });
+    return linha.childNodes.length ? linha : null;
 }
 function iniciarPing() {
     pararPing();
@@ -6012,7 +6239,7 @@ function pararPing() {
     if (temporizadorConquistas) { clearInterval(temporizadorConquistas); temporizadorConquistas = null; }
     conquistasMembros = new Map();
     cargosMembros = new Map();
-    visuaisMembros = new Map(); quantosTem = {}; temVisuais = false;
+    visuaisMembros = new Map(); visuaisDesenhados = '[]'; quantosTem = {}; temVisuais = false;
 }
 
 // Usado quando entra/sai de um canal de voz: avisa na hora em vez de esperar o próximo ping.
@@ -6057,17 +6284,22 @@ function definirServidorAtual(servidor) {
     iniciarPing();
 }
 
+let tentarServidoresDepois = null; let avisouSemServidor = false;
 async function carregarMeusServidores(preferirId) {
+    clearTimeout(tentarServidoresDepois);
     let dados;
     try {
         dados = await api('GET', '/servidores');
     } catch (err) {
         // Em manutenção o recado já aparece na faixa do topo: não fica repetindo "não consegui falar".
-        if (err.codigo === 'manutencao') { carregarAvisosDaConta(); setTimeout(() => carregarMeusServidores(preferirId), 30000); return; }
-        mostrarNotificacao('Não consegui falar com o servidor do Estrivisor. Tentando de novo...');
-        setTimeout(() => carregarMeusServidores(preferirId), 10000);
+        if (err.codigo === 'manutencao') { carregarAvisosDaConta(); if (aberturaNaTela) aberturaSemConexao(err); tentarServidoresDepois = setTimeout(() => carregarMeusServidores(preferirId), 30000); return; }
+        if (!contaAtual || err.codigo === 'aceite') return; // foi para a tela de login ou de termos, que carrega de novo depois
+        if (aberturaNaTela) aberturaSemConexao(err);
+        else if (!avisouSemServidor) { avisouSemServidor = true; mostrarNotificacao('Não consegui falar com o servidor do Estrivisor. Tentando de novo...'); }
+        tentarServidoresDepois = setTimeout(() => carregarMeusServidores(preferirId), 10000);
         return;
     }
+    avisouSemServidor = false; fecharAbertura();
     meusServidores = dados.servidores;
 
     if (meusServidores.length === 0) {
@@ -6263,18 +6495,19 @@ function abrirTelaInicio({ cancelavel }) {
     inicioCancelavel = cancelavel;
     iconeNovoServidor = null;
     const podeCriar = origemPerfil === 'discord' && !meusServidores.some((s) => s.souDono);
-    let texto = 'Crie o seu servidor ou entre no de um amigo com um código de convite.';
+    document.getElementById('tela-inicio').classList.toggle('entrada', !cancelavel && !meusServidores.length); // primeira vez: tela cheia
+    let texto = 'Um amigo te chamou? Cole o código que ele mandou. Se quiser juntar a sua própria turma, crie um servidor.';
     if (origemPerfil !== 'discord') texto = 'Pra criar um servidor, o Estrivisor precisa detectar o seu Discord aberto. Mas você já pode entrar no servidor de um amigo com um código de convite.';
     else if (!podeCriar) texto = 'Você já tem um servidor (o limite é 1 por pessoa). Pra entrar em outro, use um código de convite.';
     document.getElementById('inicio-texto').textContent = texto;
-    document.getElementById('inicio-titulo').textContent = meusServidores.length ? 'Servidores' : 'Bem-vindo ao Estrivisor';
+    document.getElementById('inicio-titulo').textContent = meusServidores.length ? 'Servidores' : 'Bem-vindo';
     document.getElementById('inicio-aba-criar').style.display = podeCriar ? '' : 'none';
     document.getElementById('inicio-nome').value = podeCriar ? nomeServidorAntigo() : '';
     document.getElementById('inicio-codigo').value = '';
     document.getElementById('inicio-fechar').style.display = cancelavel ? '' : 'none';
     document.getElementById('tela-inicio').style.display = 'flex';
     atualizarPreviaIconeNovo();
-    mostrarAbaInicio(podeCriar ? 'criar' : 'entrar');
+    mostrarAbaInicio('entrar'); // quase todo mundo chega chamado por um amigo
 }
 
 function fecharTelaInicio() {
@@ -6579,8 +6812,8 @@ function atualizarListaOnline() {
             </span>`;
         aplicarAvatar(item.querySelector('.avatar-participante'), identity, info.nome, info.avatar);
         aplicarMoldura(item.querySelector('.avatar-participante'), molduraDe(identity));
-        { const nome = item.querySelector('.linha-nome'); nome.insertBefore(selosDoNome(identity), nome.children[1] || null); pintarNome(nome.children[0], corDoNome(identity)); }
-        { const medalhas = linhaConquistas(identity); if (medalhas) item.querySelector('.info-membro').appendChild(medalhas); }
+        { const nome = item.querySelector('.linha-nome'); const antesDe = nome.children[1] || null; nome.insertBefore(cargosDoNome(identity), antesDe); nome.insertBefore(selosDoNome(identity, 20, 'escolhida'), antesDe); pintarNome(nome.children[0], corDoNome(identity)); }
+        { const medalhas = linhaConquistas(identity); if (medalhas) item.querySelector('.linha-nome').after(medalhas); }
         if (identity !== obterIdentidadeUsuario()) {
             item.style.cursor = 'pointer';
             item.addEventListener('click', (e) => abrirMenuPessoa(e.clientX, e.clientY, identity, info.nome));
@@ -6608,9 +6841,9 @@ function atualizarListaOnline() {
         const nome = m.nome || m.usuario;
         const item = document.createElement('div');
         item.className = 'item-membro offline';
-        item.innerHTML = `<span class="avatar-participante"></span><span class="info-membro"><span>${htmlNomeComConta(nome, m.conta)}</span></span>`;
+        item.innerHTML = `<span class="avatar-participante"></span><span class="info-membro"><span class="linha-nome"><span>${htmlNomeComConta(nome, m.conta)}</span></span></span>`;
         aplicarAvatar(item.querySelector('.avatar-participante'), String(m.usuario), nome, m.avatar || null);
-        { const medalhas = linhaConquistas(m.usuario, { quantas: 0 }); if (medalhas) item.querySelector('.info-membro').appendChild(medalhas); }
+        item.querySelector('.linha-nome').appendChild(cargosDoNome(String(m.usuario)));
         item.style.cursor = 'pointer';
         item.addEventListener('click', (e) => abrirMenuPessoa(e.clientX, e.clientY, String(m.usuario), nome));
         item.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenuPessoa(e.clientX, e.clientY, String(m.usuario), nome); });
@@ -6978,11 +7211,8 @@ function ligarDesenhoNoTile(tile, info) {
     definirModo('livre');
     tile.appendChild(barra);
 
-    const btn = document.createElement('button');
-    btn.className = 'btn-tela-cheia desenho'; btn.title = 'Desenhar na transmissão (todos veem)'; btn.textContent = '✏️';
-    btn.addEventListener('click', (e) => { e.stopPropagation(); ligar(barra.style.display === 'none'); });
-    tile.appendChild(btn);
-    function ligar(sim) { barra.style.display = sim ? 'flex' : 'none'; cv.classList.toggle('ativo', sim); btn.classList.toggle('ligado', sim); }
+    tile.alternarDesenho = () => ligar(barra.style.display === 'none'); // aberto pelo "⋯" do quadro
+    function ligar(sim) { barra.style.display = sim ? 'flex' : 'none'; cv.classList.toggle('ativo', sim); }
 
     function enviarDesenho({ modo: m, id, pontos }) {
         if (!vozConectada()) return;
@@ -7259,7 +7489,7 @@ function atualizarChipEspectadores() {
     if (!chip) return;
     const nomes = espectadores.nomes();
     chip.style.display = nomes.length ? 'inline-flex' : 'none';
-    chip.textContent = nomes.length ? '👁 ' + window.Espectadores.resumo(nomes) + (nomes.length === 1 ? ' está vendo' : ' estão vendo') : '';
+    chip.textContent = nomes.length ? `👁 ${nomes.length} vendo` : '';
     chip.title = nomes.length ? 'Vendo a sua transmissão: ' + nomes.join(', ') : '';
 }
 function tirarEspectador(identidade) { if (identidade) { espectadores.removerPessoa(identidade); atualizarChipEspectadores(); } }
@@ -7603,6 +7833,7 @@ document.getElementById('cfg-ver-novidades').addEventListener('click', () => {
     let tentativas = 0;
     const espera = setInterval(() => {
         const telaAberta = Array.from(document.querySelectorAll('.tela-login')).some((t) => t.id !== 'tela-novidades' && getComputedStyle(t).display !== 'none');
+        if (aberturaNaTela) return; // ainda conectando
         if (++tentativas > 120) return clearInterval(espera); // desiste depois de ~4 min
         if (telaAberta || (!servidorAtual.id && tentativas < 10)) return; // quem não tem servidor espera ~20 s e vê assim mesmo
         clearInterval(espera);
@@ -8439,7 +8670,7 @@ function irParaSecaoConfig(nome) {
     document.querySelectorAll('.cfg-painel').forEach((p) => p.classList.toggle('ativo', p.id === 'cfg-painel-' + nome));
     if (nome === 'voz') preencherDispositivosAudio();
     if (nome === 'privacidade') carregarOpcaoSustos();
-    if (nome === 'acesso') { abaAdmin = 'pedidos'; irParaAbaAdmin('pedidos'); carregarAcesso(false); }
+    if (nome === 'acesso') { irParaAbaAdmin('resumo'); carregarAcesso(false); }
     if (!['voz', 'efeitos', 'efeito'].includes(nome) && microfoneTesteAtivo) pararTesteMicrofone();
     if (nome !== 'efeito' && efeitoEmEdicao) sairDoEditorEfeito();
     if (nome === 'efeito') document.querySelectorAll('.cfg-item').forEach((b) => b.classList.toggle('ativo', b.dataset.cfg === 'efeitos'));
@@ -8913,6 +9144,7 @@ function exigirTermosAgora() {
 
 function mostrarTelaTermos(versaoServidor) {
     if (termosPendentes) return termosPendentes;
+    fecharAbertura();
     const tela = document.getElementById('tela-termos');
     const check = document.getElementById('termos-check');
     const aceitar = document.getElementById('termos-aceitar');
@@ -9005,7 +9237,7 @@ function abrirDenuncia({ titulo, dica = '', corpo }) {
 let acessoAdmin = false;
 let acessoPedidosVistos = null;
 let temporizadorAcesso = null;
-let abaAdmin = 'pedidos';
+let abaAdmin = 'resumo'; let contadoresAdmin = { pedidos: 0, denuncias: 0 };
 const ROTULOS_ACAO = {
     liberar: 'liberou', negar: 'negou o pedido de', 'remover-acesso': 'removeu o acesso de', suspender: 'suspendeu', banir: 'baniu',
     'desfazer-punicao': 'desfez a punição de', 'apagar-servidor': 'apagou um servidor de',
@@ -9037,7 +9269,7 @@ function linhaAdmin({ usuario, avatar, titulo, selos = [], sub = '', botoes = []
     info.innerHTML = `<b>${textoSeguro(titulo)}${selos.map((s) => `<span class="selo ${s.tom || ''}">${textoSeguro(s.texto)}</span>`).join('')}</b><span>${textoSeguro(sub)}</span>`;
     const bt = document.createElement('div');
     bt.className = 'acesso-botoes';
-    botoes.forEach((b) => { const el = document.createElement('button'); el.textContent = b.texto; if (b.perigo) el.className = 'cfg-btn-perigo'; el.onclick = b.acao; bt.appendChild(el); });
+    botoes.forEach((b) => { const el = document.createElement('button'); el.textContent = b.texto; if (b.perigo) el.className = 'cfg-btn-perigo'; if (b.classe) el.className = b.classe; if (b.dica) { el.title = b.dica; el.setAttribute('aria-label', b.dica); } el.onclick = b.acao; bt.appendChild(el); });
     li.append(img, info, bt);
     return li;
 }
@@ -9046,9 +9278,8 @@ function vazioAdmin(texto) { const d = document.createElement('div'); d.classNam
 
 function atualizarContadoresAdmin(d) {
     const p = d.pedidos.length, n = d.denunciasAbertas || 0;
-    const a = document.getElementById('adm-cont-pedidos'), b = document.getElementById('adm-cont-denuncias'), c = document.getElementById('cfg-badge-acesso');
-    a.textContent = p; a.style.display = p ? '' : 'none';
-    b.textContent = n; b.style.display = n ? '' : 'none';
+    const c = document.getElementById('cfg-badge-acesso');
+    contadoresAdmin = { pedidos: p, denuncias: n }; desenharAbasAdmin();
     c.textContent = p + n; c.style.display = p + n ? '' : 'none';
 }
 
@@ -9058,8 +9289,7 @@ async function carregarAcesso(avisar) {
         d.pedidos = Array.isArray(d.pedidos) ? d.pedidos : [];
         acessoAdmin = true;
         papelAdmin = d.papel === 'moderador' ? 'moderador' : 'admin';
-        document.querySelectorAll('.adm-aba[data-so-admin]').forEach((b) => { b.style.display = papelAdmin === 'admin' ? '' : 'none'; });
-        if (papelAdmin !== 'admin' && document.querySelector(`.adm-aba[data-aba="${abaAdmin}"][data-so-admin]`)) { abaAdmin = 'pedidos'; document.querySelectorAll('.adm-aba').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === 'pedidos')); }
+        abaAdmin = window.Administracao.abaPermitida(abaAdmin, papelAdmin);
         document.getElementById('cfg-item-acesso').style.display = '';
         atualizarContadoresAdmin(d);
         const ids = new Set(d.pedidos.map((p) => p.usuario));
@@ -9077,11 +9307,24 @@ async function carregarAcesso(avisar) {
 }
 
 function irParaAbaAdmin(aba) {
-    abaAdmin = aba;
-    document.querySelectorAll('.adm-aba').forEach((b) => b.classList.toggle('ativa', b.dataset.aba === aba));
+    abaAdmin = window.Administracao.abaPermitida(aba, papelAdmin);
+    document.getElementById('adm-dica').textContent = '';
+    document.getElementById('adm-conteudo').replaceChildren(vazioAdmin('Carregando...'));
+    desenharAbasAdmin();
     desenharAbaAdmin();
 }
-document.getElementById('adm-abas').addEventListener('click', (e) => { const b = e.target.closest('.adm-aba'); if (b) irParaAbaAdmin(b.dataset.aba); });
+// As abas de cima (grupos) e, quando o grupo tem mais de uma, a segunda linha.
+function desenharAbasAdmin() {
+    const grupos = window.Administracao.gruposPara(papelAdmin); const conta = (id) => contadoresAdmin[id] || 0;
+    const atual = grupos.find((g) => g.abas.some((a) => a.id === abaAdmin)) || grupos[0];
+    const botao = (nome, ativa, n, aba) => {
+        const b = elemento('button', ativa ? 'ativa' : '', nome); b.type = 'button'; b.dataset.aba = aba; b.setAttribute('aria-pressed', String(ativa));
+        if (n) b.appendChild(elemento('span', 'adm-contador', String(n)));
+        b.addEventListener('click', () => irParaAbaAdmin(aba)); return b;
+    };
+    document.getElementById('adm-abas').replaceChildren(...grupos.map((g) => botao(g.nome, g === atual, g.id === 'resumo' ? conta('pedidos') + conta('denuncias') : 0, g.abas[0].id)));
+    document.getElementById('adm-subabas').replaceChildren(...(atual.abas.length > 1 ? atual.abas.map((a) => botao(a.nome, a.id === abaAdmin, conta(a.id), a.id)) : []));
+}
 
 async function desenharAbaAdmin(dadosAcesso) {
     const alvo = document.getElementById('adm-conteudo');
@@ -9090,19 +9333,22 @@ async function desenharAbaAdmin(dadosAcesso) {
     try {
         const nova = document.createElement('div');
         nova.className = 'acesso-lista';
-        if (minha === 'pedidos') {
+        if (minha === 'resumo') {
+            dica.textContent = '';
+            await desenharAbaResumo(nova, dadosAcesso);
+        } else if (minha === 'pedidos') {
             dica.textContent = 'Quem tenta entrar sem estar liberado aparece aqui. Só libere quem você conhece e sabe que é maior de 18 anos.';
             const d = dadosAcesso || await api('GET', '/admin/acesso');
-            if (papelAdmin === 'admin') nova.appendChild(formLiberarPorId()); // liberar quem nunca pediu é só do administrador
             if (!d.pedidos.length) nova.appendChild(vazioAdmin('Nenhum pedido no momento.'));
             d.pedidos.forEach((p) => nova.appendChild(linhaAdmin({
                 usuario: p.usuario, avatar: p.avatar, titulo: p.nome || p.usuario, sub: `${String(p.usuario).replace('discord:', 'ID ')} · pediu em ${dataHora(p.ts)}`,
                 botoes: [
-                    { texto: 'Liberar', acao: () => agirAdmin('POST', '/admin/acesso/autorizar', { usuario: p.usuario }) },
-                    { texto: 'Negar', perigo: true, acao: () => agirAdmin('POST', '/admin/acesso/negar', { usuario: p.usuario }) },
+                    { texto: 'Liberar', classe: 'bom', acao: () => agirAdmin('POST', '/admin/acesso/autorizar', { usuario: p.usuario }) },
+                    { texto: 'Negar', acao: () => agirAdmin('POST', '/admin/acesso/negar', { usuario: p.usuario }) },
                     papelAdmin === 'admin' ? { texto: 'Banir', perigo: true, acao: () => punirPessoa(p, 'ban') } : null
                 ].filter(Boolean)
             })));
+            if (papelAdmin === 'admin') nova.append(subtituloAdmin('Liberar sem a pessoa pedir'), formLiberarPorId()); // só do administrador
         } else if (minha === 'pessoas') {
             dica.textContent = 'Todas as pessoas com acesso. Suspender tem data de fim; banir vale até você desfazer.';
             const d = await api('GET', '/admin/pessoas');
@@ -9116,18 +9362,21 @@ async function desenharAbaAdmin(dadosAcesso) {
                 if (p.estado === 'removido') selos.push({ texto: 'sem acesso', tom: 'ruim' });
                 if (!p.aceite) selos.push({ texto: 'sem aceite dos termos' });
                 if (p.moderador) selos.push({ texto: 'moderador', tom: 'bom' });
-                const botoes = [{ texto: 'Ficha', acao: () => abrirFichaAdmin(p.usuario) }];
-                if (p.online && p.estado === 'ok' && p.usuario !== obterIdentidadeUsuario()) botoes.push({ texto: '😱 Susto', acao: () => abrirEnviarSusto({ usuario: p.usuario, nome: p.nome || p.usuario }) });
-                if (!p.admin && p.estado === 'ok' && (papelAdmin === 'admin' || !p.moderador)) botoes.push({ texto: 'Advertir', acao: () => advertirPessoa(p) });
+                // Na linha fica só o que se usa sempre; o resto está no "..." (e punir nunca fica a um clique de distância).
+                const botoes = []; const mais = [];
+                const punido = p.estado === 'banido' || p.estado === 'suspenso';
                 if (!p.admin && papelAdmin === 'admin') {
-                    if (p.estado === 'banido' || p.estado === 'suspenso') botoes.push({ texto: 'Desfazer punição', acao: () => agirAdmin('POST', '/admin/desfazer-punicao', { usuario: p.usuario }) });
-                    else if (p.estado === 'removido') botoes.push({ texto: 'Liberar', acao: () => agirAdmin('POST', '/admin/acesso/autorizar', { usuario: p.usuario }) });
-                    else {
-                        botoes.push({ texto: 'Suspender', perigo: true, acao: () => punirPessoa(p, 'suspensao') });
-                        botoes.push({ texto: 'Banir', perigo: true, acao: () => punirPessoa(p, 'ban') });
-                        botoes.push({ texto: 'Remover acesso', perigo: true, acao: () => removerAcesso(p) });
-                    }
+                    if (punido) botoes.push({ texto: 'Desfazer punição', acao: () => agirAdmin('POST', '/admin/desfazer-punicao', { usuario: p.usuario }) });
+                    else if (p.estado === 'removido') botoes.push({ texto: 'Liberar', classe: 'bom', acao: () => agirAdmin('POST', '/admin/acesso/autorizar', { usuario: p.usuario }) });
                 }
+                botoes.push({ texto: 'Ficha', acao: () => abrirFichaAdmin(p.usuario) });
+                if (p.online && p.estado === 'ok' && p.usuario !== obterIdentidadeUsuario()) mais.push({ id: 'susto', rotulo: '😱 Mandar susto', acao: () => abrirEnviarSusto({ usuario: p.usuario, nome: p.nome || p.usuario }) });
+                if (!p.admin && p.estado === 'ok' && (papelAdmin === 'admin' || !p.moderador)) mais.push({ id: 'advertir', rotulo: '⚠️ Advertir', acao: () => advertirPessoa(p) });
+                if (!p.admin && papelAdmin === 'admin' && !punido && p.estado !== 'removido') {
+                    if (mais.length) mais.push({ separador: true });
+                    mais.push({ id: 'suspender', rotulo: 'Suspender', perigo: true, acao: () => punirPessoa(p, 'suspensao') }, { id: 'banir', rotulo: 'Banir', perigo: true, acao: () => punirPessoa(p, 'ban') }, { id: 'remover', rotulo: 'Remover acesso', perigo: true, acao: () => removerAcesso(p) });
+                }
+                if (mais.length) botoes.push({ texto: '⋯', classe: 'mais', dica: 'Mais opções de ' + (p.nome || 'pessoa'), acao: (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); abrirMenu(r.right, r.bottom + 4, () => ({ cabecalho: p.nome || p.usuario, itens: mais })); } });
                 nova.appendChild(linhaAdmin({
                     usuario: p.usuario, avatar: p.avatar, titulo: p.nome, selos,
                     sub: `${String(p.usuario).replace('discord:', 'ID ')} · última vez: ${p.online ? 'agora' : dataHora(p.ultimaVez)} · liberado em ${dataHora(p.desde)} · servidores: ${p.servidores.length ? p.servidores.join(', ') : 'nenhum'}${p.aceite ? ' · termos v' + p.aceite.versao + ' em ' + dataHora(p.aceite.ts) : ''}${p.punicao && p.punicao.motivo ? ' · motivo: ' + p.punicao.motivo : ''}`,
@@ -9135,12 +9384,12 @@ async function desenharAbaAdmin(dadosAcesso) {
                 }));
             });
         } else if (minha === 'servidores') {
-            dica.textContent = 'Todos os servidores criados. Apagar remove canais, membros e conversas, e não tem volta.';
+            dica.textContent = 'Todos os servidores criados. Em Gerenciar você cuida dos membros e pode apagar o servidor.';
             const d = await api('GET', '/admin/servidores');
             if (!d.servidores.length) nova.appendChild(vazioAdmin('Nenhum servidor criado.'));
             d.servidores.forEach((s) => nova.appendChild(linhaAdmin({
-                titulo: s.nome, sub: `Dono: ${s.donoNome || s.dono} · ${s.membros} membro(s) · ${s.canais} canal(is) · criado em ${dataHora(s.criadoEm)}`,
-                botoes: [{ texto: 'Gerenciar', acao: () => abrirServidorAdmin(s.id) }, { texto: 'Apagar servidor', perigo: true, acao: () => apagarServidorAdmin(s) }]
+                titulo: s.nome, sub: `Dono: ${s.donoNome || s.dono} · ${window.Administracao.plural(s.membros, 'membro', 'membros')} · ${window.Administracao.plural(s.canais, 'canal', 'canais')} · criado em ${dataHora(s.criadoEm)}`,
+                botoes: [{ texto: 'Gerenciar', acao: () => abrirServidorAdmin(s.id) }]
             })));
         } else if (minha === 'denuncias') {
             dica.textContent = 'Você só vê o trecho que a pessoa denunciou, nada além disso.';
@@ -9359,7 +9608,50 @@ async function abrirServidorAdmin(servidorId) {
         partes.push(subtituloAdmin(`Expulsos que não podem voltar (${s.banidos.length})`));
         s.banidos.forEach((b) => partes.push(linhaAdmin({ titulo: b.nome || b.usuario, sub: 'expulso em ' + dataHora(b.ts), botoes: [{ texto: 'Deixar voltar', acao: () => fazer('DELETE', `/admin/servidores/${encodeURIComponent(s.id)}/banidos/${encodeURIComponent(b.usuario)}`) }] })));
     }
+    partes.push(subtituloAdmin('Apagar'));
+    partes.push(linhaAdmin({ titulo: 'Apagar este servidor', sub: 'Some para todos os membros, com canais e conversas. Não tem volta.', botoes: [{ texto: 'Apagar servidor', perigo: true, acao: async () => { if (await apagarServidorAdmin(s)) document.getElementById('tela-adm-detalhe').style.display = 'none'; } }] }));
     corpo.replaceChildren(...partes);
+}
+
+// ---- Aba "Resumo" ----
+async function desenharAbaResumo(nova, dadosAcesso) {
+    const { plural, funcionamento } = window.Administracao;
+    let d;
+    try { d = await api('GET', '/admin/resumo'); }
+    catch (err) { if (err.status !== 404) throw err; d = { ...(dadosAcesso || await api('GET', '/admin/acesso')), antigo: true }; } // servidor ainda não atualizado
+    const cartao = (...itens) => { const c = elemento('div', 'adm-cartao'); c.append(...itens); return c; };
+    const pedidos = Array.isArray(d.pedidos) ? d.pedidos : []; const denuncias = Number(d.denunciasAbertas) || 0;
+    // Precisa de você
+    nova.appendChild(subtituloAdmin('Precisa de você'));
+    const itens = pedidos.slice(0, 5).map((p) => linhaAdmin({ usuario: p.usuario, avatar: p.avatar, titulo: `${p.nome || p.usuario} pediu acesso`, sub: dataHora(p.ts), botoes: [
+        { texto: 'Liberar', classe: 'bom', acao: () => agirAdmin('POST', '/admin/acesso/autorizar', { usuario: p.usuario }) }, { texto: 'Negar', acao: () => agirAdmin('POST', '/admin/acesso/negar', { usuario: p.usuario }) }] }));
+    if (pedidos.length > 5) itens.push(linhaAdmin({ titulo: `Mais ${plural(pedidos.length - 5, 'pedido', 'pedidos')}`, botoes: [{ texto: 'Ver todos', acao: () => irParaAbaAdmin('pedidos') }] }));
+    if (denuncias) itens.push(linhaAdmin({ titulo: plural(denuncias, 'denúncia aberta', 'denúncias abertas'), botoes: [{ texto: 'Ver', acao: () => irParaAbaAdmin('denuncias') }] }));
+    nova.appendChild(cartao(...(itens.length ? itens : [linhaAdmin({ titulo: 'Nada pendente', sub: 'Pedidos de acesso e denúncias aparecem aqui.' })])));
+    if (d.antigo) { nova.appendChild(vazioAdmin('Atualize o servidor do notebook para ver quem está usando e se está tudo funcionando.')); return; }
+    // Agora
+    const numero = (n, texto, aba) => { const e = elemento(aba ? 'button' : 'div'); if (aba) { e.type = 'button'; e.addEventListener('click', () => irParaAbaAdmin(aba)); } e.append(elemento('b', '', String(n)), elemento('span', '', texto)); return e; };
+    const a = d.agora || {}; const v = d.versoes; const adm = papelAdmin === 'admin';
+    nova.appendChild(subtituloAdmin('Agora'));
+    const nums = elemento('div', 'adm-cartao adm-numeros');
+    nums.append(numero(a.online || 0, a.online === 1 ? 'pessoa online' : 'pessoas online', 'pessoas'), numero(a.emChamada || 0, a.chamadas ? `em ${plural(a.chamadas, 'chamada', 'chamadas')}` : 'em chamada', adm ? 'aovivo' : ''), numero(a.transmitindo || 0, 'transmitindo a tela'));
+    if (v && v.nova) nums.append(numero(`${v.total - v.atrasados.length} de ${v.total}`, 'na versão ' + v.nova));
+    nova.appendChild(nums);
+    // Funcionamento
+    const f = funcionamento(d.funcionamento, Date.now());
+    if (f.length) {
+        nova.appendChild(subtituloAdmin('Funcionamento'));
+        nova.appendChild(cartao(...f.map((x) => { const l = linhaAdmin({ titulo: x.nome, sub: x.texto }); const p = elemento('span', 'adm-ponto ' + x.tom); p.setAttribute('role', 'img'); p.setAttribute('aria-label', { bom: 'Tudo certo', atencao: 'Atenção', ruim: 'Problema' }[x.tom]); l.prepend(p); return l; })));
+    }
+    if (v && v.atrasados.length) {
+        nova.appendChild(subtituloAdmin('Ainda não atualizaram'));
+        nova.appendChild(cartao(...v.atrasados.slice(0, 10).map((p) => linhaAdmin({ usuario: p.usuario, titulo: p.nome, sub: 'está na ' + p.versao, botoes: [{ texto: 'Ficha', acao: () => abrirFichaAdmin(p.usuario) }] }))));
+        if (v.atrasados.length > 10) nova.appendChild(vazioAdmin(`E mais ${plural(v.atrasados.length - 10, 'pessoa', 'pessoas')}.`));
+    }
+    if (adm) {
+        nova.appendChild(subtituloAdmin('Atalhos'));
+        const t = elemento('div', 'adm-atalhos'); [['Mandar aviso geral', 'avisos'], ['Modo manutenção', 'sistema'], ['Liberar pelo ID', 'pedidos']].forEach(([nome, aba]) => t.appendChild(botaoAdmin(nome, () => irParaAbaAdmin(aba)))); nova.appendChild(t);
+    }
 }
 
 // ---- Aba "Ao vivo" ----
@@ -9367,7 +9659,7 @@ async function desenharAbaAoVivo(nova) {
     const d = await api('GET', '/admin/chamadas');
     const topo = document.createElement('div'); topo.className = 'adm-form';
     const total = d.chamadas.reduce((n, c) => n + c.pessoas.length, 0);
-    const txt = document.createElement('span'); txt.textContent = `${d.chamadas.length} chamada(s) · ${total} pessoa(s)`; txt.style.flex = '1';
+    const txt = document.createElement('span'); txt.textContent = `${window.Administracao.plural(d.chamadas.length, 'chamada', 'chamadas')} · ${window.Administracao.plural(total, 'pessoa', 'pessoas')}`; txt.style.flex = '1';
     topo.append(txt, botaoAdmin('🔄 Atualizar', () => desenharAbaAdmin()));
     nova.appendChild(topo);
     if (!d.chamadas.length) nova.appendChild(vazioAdmin('Ninguém em chamada agora.'));
@@ -9435,7 +9727,7 @@ async function desenharAbaSistema(nova) {
     nova.appendChild(subtituloAdmin('Modo manutenção'));
     const fm = document.createElement('div'); fm.className = 'adm-form';
     const textoM = document.createElement('input'); textoM.type = 'text'; textoM.maxLength = 200; textoM.placeholder = 'Recado (ex.: Volto às 23h)'; textoM.value = d.config.manutencaoTexto || ''; textoM.style.flex = '1 1 240px';
-    const estadoM = document.createElement('span'); estadoM.textContent = d.config.manutencao ? '🔴 LIGADO: só você consegue usar o app.' : 'Desligado.'; estadoM.style.flex = '1 1 100%';
+    const estadoM = document.createElement('span'); estadoM.textContent = d.config.manutencao ? '🔴 Ligado: só você consegue usar o app.' : 'Desligado.'; estadoM.style.flex = '1 1 100%';
     fm.append(estadoM, textoM, botaoAdmin(d.config.manutencao ? 'Desligar manutenção' : 'Ligar manutenção', async () => {
         if (!d.config.manutencao) {
             const r = await pedirTexto({ titulo: 'Ligar o modo manutenção?', dica: 'Todo mundo, menos os administradores, deixa de conseguir usar o app (chat, servidores, entrar em chamada) e vê o seu recado. Quem já está numa chamada continua nela.', semCampo: true, rotuloOk: 'Ligar' });
@@ -9472,7 +9764,7 @@ async function desenharAbaSistema(nova) {
     nova.appendChild(fr);
     // Moderadores
     nova.appendChild(subtituloAdmin(`Moderadores (${d.moderadores.length})`));
-    if (!d.moderadores.length) nova.appendChild(vazioAdmin('Nenhum moderador. Para nomear: aba Pessoas > Ficha > "Tornar moderador".'));
+    if (!d.moderadores.length) nova.appendChild(vazioAdmin('Nenhum moderador. Para nomear: Pessoas > Ficha > "Tornar moderador".'));
     d.moderadores.forEach((m) => nova.appendChild(linhaAdmin({ usuario: m.usuario, titulo: m.nome, sub: 'moderador desde ' + dataHora(m.desde), botoes: [{ texto: 'Ficha', acao: () => abrirFichaAdmin(m.usuario) }, { texto: 'Tirar', perigo: true, acao: () => agirAdmin('DELETE', '/admin/moderadores/' + encodeURIComponent(m.usuario)) }] })));
 }
 
@@ -9763,9 +10055,11 @@ async function removerAcesso(p) {
 }
 
 async function apagarServidorAdmin(s) {
-    const c = await pedirTexto({ titulo: `Apagar o servidor "${s.nome}"?`, dica: 'Remove canais, membros e todas as conversas dele. Não tem volta.', semCampo: true, rotuloOk: 'Apagar' });
-    if (!c) return;
+    const c = await pedirTexto({ titulo: `Apagar o servidor "${s.nome}"?`, dica: 'Remove canais, membros e todas as conversas dele. Não tem volta.\n\nPara confirmar, digite o nome do servidor.', max: 60, rotuloOk: 'Apagar para sempre' });
+    if (!c) return false;
+    if (semAcento(c.texto.trim()) !== semAcento(s.nome.trim())) { mostrarNotificacao('O nome não confere. Nada foi apagado.'); return false; }
     await agirAdmin('DELETE', '/admin/servidores/' + encodeURIComponent(s.id));
+    return true;
 }
 
 function iniciarAcesso() {

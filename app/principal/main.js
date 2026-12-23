@@ -7,6 +7,7 @@ const { autoUpdater } = require('electron-updater');
 const { migrarDadosAntigos } = require('./migrar-dados');
 const { lerConfiguracao, salvarConfiguracao } = require('./configuracao');
 const flutuante = require('./flutuante');
+const { lerJanela, gravarJanela, ondeAbrir, criarFreioDeQueda, MINIMO } = require('./janela');
 
 // Carrega o .env pelo caminho absoluto da pasta do app, não pela pasta
 // "atual" de execução — sem isso, o .env não é encontrado quando o app
@@ -269,17 +270,22 @@ app.on('before-quit', () => { encerrando = true; });
 app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* já saindo */ } pararTodoSom(); });
 if (instanciaPrincipal) app.on('second-instance', mostrarJanela);
 
+const freioDeQueda = criarFreioDeQueda();
+let telaRecuperada = false; // a tela acabou de voltar de um travamento: ela avisa a pessoa
 function createWindow() {
   // Aberto pelo Windows com "abrir escondido": a primeira janela nasce escondida (só se tiver o ícone do relógio).
   const nascerEscondida = ABRIU_ESCONDIDO && primeiraJanela && Boolean(bandeja);
   primeiraJanela = false;
+  const principalDaTela = screen.getPrimaryDisplay();
+  const { maximizada, ...lugar } = ondeAbrir(lerJanela(app.getPath('userData')), [principalDaTela, ...screen.getAllDisplays().filter((d) => d.id !== principalDaTela.id)].map((d) => d.workArea));
   const win = new BrowserWindow({
-    width: 1400,
-    height: 750,
-    show: !nascerEscondida,
+    ...lugar,
+    minWidth: MINIMO.width,
+    minHeight: MINIMO.height,
+    show: false, // aparece já desenhada (veja "aparecer" abaixo), sem piscar
     title: 'Estrivisor',
     icon: CAMINHO_ICONE,
-    backgroundColor: '#1e1f22',
+    backgroundColor: '#0b0d10',
     webPreferences: {
       nodeIntegration: false,      // renderer não acessa Node diretamente
       contextIsolation: true,      // isola o mundo JS do preload/renderer
@@ -293,6 +299,22 @@ function createWindow() {
   });
 
   win.setMenuBarVisibility(false);
+  // Aparece quando a tela já tem o que mostrar; se demorar demais, aparece do mesmo jeito.
+  let apareceu = false;
+  const aparecer = () => {
+    if (apareceu || win.isDestroyed()) return;
+    apareceu = true; clearTimeout(prazoParaAparecer);
+    if (nascerEscondida) return;
+    if (maximizada) win.maximize(); else win.show();
+  };
+  const prazoParaAparecer = setTimeout(aparecer, 4000);
+  win.once('ready-to-show', aparecer);
+  if (nascerEscondida && maximizada) win.once('show', () => win.maximize());
+  // Lembra o tamanho e o lugar (o de antes de maximizar, para voltar ao normal direito).
+  let guardarDepois = null;
+  const guardarLugar = () => { clearTimeout(guardarDepois); if (!apareceu || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return; gravarJanela(app.getPath('userData'), { ...win.getNormalBounds(), maximizada: win.isMaximized() }); };
+  for (const ev of ['move', 'resize', 'maximize', 'unmaximize']) win.on(ev, () => { clearTimeout(guardarDepois); guardarDepois = setTimeout(guardarLugar, 600); });
+  win.on('close', guardarLugar);
   // A janela só mostra o app: nada de navegar pra outra página (ex.: arquivo solto em cima
   // dela) nem abrir janelas novas.
   win.webContents.on('will-navigate', (evento) => evento.preventDefault());
@@ -325,7 +347,18 @@ function createWindow() {
   win.on('session-end', () => { encerrando = true; }); // Windows desligando / encerrando a sessão
   // A tela recarregou ou travou: a captura de som (se tinha) não tem mais pra onde ir. Para tudo
   // (antes ficava capturando em segundo plano até fechar o app).
-  win.webContents.on('render-process-gone', () => pararTodoSom());
+  win.webContents.on('render-process-gone', (_e, detalhes) => {
+    pararTodoSom();
+    if (encerrando || win.isDestroyed() || (detalhes && detalhes.reason === 'clean-exit')) return;
+    console.error('[tela] caiu:', detalhes && detalhes.reason);
+    estadoFlutuante = flutuante.limparEstado(null); atualizarFlutuante(); // a chamada caiu junto
+    const recarregar = () => { if (win.isDestroyed()) return; telaRecuperada = true; win.webContents.reload(); };
+    if (freioDeQueda.podeRecarregar()) return void setTimeout(recarregar, 500);
+    dialog.showMessageBox(win, {
+      type: 'warning', title: 'O Estrivisor travou', message: 'A tela do Estrivisor travou algumas vezes seguidas.',
+      detail: 'Tente de novo. Se continuar, feche o app e reinicie o computador.', buttons: ['Tentar de novo', 'Fechar o Estrivisor'], defaultId: 0, cancelId: 0,
+    }).then(({ response }) => { if (response === 1) return sairDeVez(); freioDeQueda.zerar(); recarregar(); });
+  });
   win.webContents.on('did-start-navigation', (d, _url, mesmaPaginaAntigo, principalAntigo) => {
     const principal = d && typeof d.isMainFrame === 'boolean' ? d.isMainFrame : principalAntigo;
     const mesmaPagina = d && typeof d.isSameDocument === 'boolean' ? d.isSameDocument : mesmaPaginaAntigo;
@@ -653,6 +686,7 @@ async function chamarServidor(caminho, { metodo = 'GET', corpo, semSessao = fals
 }
 
 responder('obter-versao', () => app.getVersion());
+responder('tela-recuperada', () => { const foi = telaRecuperada; telaRecuperada = false; return foi; });
 
 // Abre um link de mensagem no navegador padrão. Só http(s), sem usuário/senha na URL.
 // (A confirmação com o endereço completo é mostrada na tela antes de chegar aqui.)
@@ -1237,12 +1271,18 @@ app.whenReady().then(() => {
       console.log(`[atualização] baixando... ${Math.round(progresso.percent)}%`);
     });
 
-    autoUpdater.on('update-downloaded', () => {
-      console.log('[atualização] download concluído, perguntando se reinicia agora.');
-      dialog.showMessageBox({
+    // Pergunta só com a janela aberta e fora de chamada (reiniciar derrubaria a pessoa). Enquanto isso, espera.
+    let baixada = false; let perguntou = false;
+    const perguntarSeReinicia = () => {
+      const aVista = janelaPrincipal && !janelaPrincipal.isDestroyed() && janelaPrincipal.isVisible() && !janelaPrincipal.isMinimized();
+      if (perguntou || !aVista || estadoFlutuante.naVoz) return;
+      perguntou = true;
+      console.log('[atualização] perguntando se reinicia agora.');
+      dialog.showMessageBox(janelaPrincipal, {
         type: 'info',
         title: 'Atualização pronta',
         message: 'Uma nova versão do Estrivisor foi baixada. Reiniciar agora pra instalar?',
+        detail: 'Se deixar para depois, ela é instalada quando você sair do app.',
         buttons: ['Reiniciar agora', 'Depois']
       }).then(({ response }) => {
         if (response === 0) {
@@ -1251,6 +1291,13 @@ app.whenReady().then(() => {
           autoUpdater.quitAndInstall(true, true);
         }
       });
+    };
+    autoUpdater.on('update-downloaded', () => {
+      if (baixada) return;
+      baixada = true;
+      console.log('[atualização] download concluído.');
+      perguntarSeReinicia();
+      setInterval(perguntarSeReinicia, 20000);
     });
 
     autoUpdater.on('error', (err) => {
@@ -1269,7 +1316,10 @@ app.whenReady().then(() => {
 
     // checkForUpdates (sem "AndNotify"): quem avisa é só a janela "Atualização pronta" acima,
     // sem notificação duplicada do Windows.
-    autoUpdater.checkForUpdates().catch((e) => console.error('[atualização] falha ao verificar:', e && e.message));
+    const procurar = () => { if (!baixada) autoUpdater.checkForUpdates().catch((e) => console.error('[atualização] falha ao verificar:', e && e.message)); };
+    procurar();
+    // Quem deixa o app aberto por dias também recebe a versão nova.
+    setInterval(procurar, 4 * 60 * 60 * 1000);
   }
 });
 

@@ -11,6 +11,27 @@
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
   const NOVIDADES = [
     {
+      versao: '3.17.1', titulo: 'Entrada nova e correções',
+      itens: [
+        { i: '🖥️', t: 'Tela de entrada nova', d: 'Quem está chegando agora entra por um setup de PC no escuro, que responde enquanto a pessoa digita. Dá pra apagar a luz do gabinete.' },
+        { i: '🔒', t: 'O que o login do Discord pega', d: 'Agora a tela explica: a gente recebe seu nome, sua foto e o número da sua conta. Senha, e-mail e mensagens ficam no Discord.' },
+        { i: '🎟️', t: 'Convite primeiro', d: 'O botão + já abre no campo do código, porque quase todo mundo chega chamado por um amigo.' },
+        { i: '📺', t: 'Tela cheia consertada', d: 'O botão em cima da transmissão abria e fechava na mesma hora, e no celular nem abria. Agora funciona, e com o mouse parado fica só a imagem.' },
+        { i: '📡', t: 'Transmitir ficou mais limpo', d: 'Os controles agora cabem em uma linha. E ao transmitir a tela inteira, a sua prévia começa escondida, sem aquele espelho sem fim.' },
+        { i: '😀', t: 'Emojis no chat', d: 'Agora tem um botão de emojis do lado do campo de mensagem, com busca. Se mandar só o emoji, ele aparece grande.' },
+        { i: '👆', t: 'Quem reagiu', d: 'Passe o mouse na reação pra ver os nomes. No celular, segure o dedo nela.' },
+        { i: '🔍', t: 'Zoom nas imagens', d: 'Abra a imagem do chat e use a roda do mouse, ou clique nela. Dá pra arrastar, e no celular é só fazer a pinça.' },
+        { i: '🔗', t: 'Prévia de links', d: 'Link do YouTube, TikTok e Spotify mostra o título, e a prévia não empurra mais a conversa.' },
+        { i: '👥', t: 'Lista de membros arrumada', d: 'Nome em cima, medalhas embaixo, tudo em uma fila. Passe o mouse numa medalha pra ver como ela é ganha.' },
+        { i: '🌐', t: 'Sem internet, sem susto', d: 'Se abrir o app sem conexão, ele avisa e fica tentando, em vez de mostrar tudo vazio.' },
+        { i: '🪟', t: 'A janela fica onde você deixou', d: 'O tamanho e o lugar são os mesmos quando você abre de novo, até no segundo monitor.' },
+        { i: '🔄', t: 'Atualização não interrompe a call', d: 'O pedido pra reiniciar espera você sair da chamada. E quem nunca fecha o app também recebe versão nova.' },
+        { i: '🩹', t: 'Travou? Ele volta', d: 'Se a tela do app travar, ela recarrega em vez de ficar parada.' },
+        { i: '⏱️', t: 'Horas contadas direito', d: 'Quem está em dois servidores ganhava hora em dobro e aparecia em call onde não estava. E usar o PC na call com o app aberto no celular não contava nada. Corrigido.' },
+        { i: '🖼️', t: 'Molduras e cores no chat', d: 'Às vezes sumiam ao trocar de servidor e voltar. Corrigido.' },
+      ]
+    },
+    {
       versao: '3.17.0', titulo: 'Medalhas novas',
       itens: [
         { i: '🏅', t: 'Medalhas com desenho e nível', d: 'Cada medalha ganhou um desenho só dela, e a maioria tem bronze, prata e ouro. O que você já tinha conquistado continua valendo.', c: 'Clique no seu nome > Ver o meu perfil' },

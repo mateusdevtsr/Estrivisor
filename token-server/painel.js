@@ -498,6 +498,13 @@ function criarPainel(ctx) {
   }
   const t0 = () => Date.now() - process.uptime() * 1000;
 
+  // O Resumo do painel dentro do app usa só um pedaço disto.
+  router.situacao = () => {
+    let disco = null;
+    try { const s = fs.statfsSync(ctx.pastaDados); disco = { totalGB: (s.blocks * s.bsize) / 1e9, livreGB: (s.bavail * s.bsize) / 1e9 }; } catch (e) { /* sem informação de disco */ }
+    const b = lerBackup();
+    return { ligadoEm: Math.round(t0()), disco, backup: { configurado: b.configurado === true, ts: b.ultimo ? Math.round(b.ultimo.ts) : null, vps: (b.status && b.status.vps) || null } };
+  };
   return router;
 }
 

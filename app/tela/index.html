@@ -168,7 +168,7 @@
 
         /* Menu do botão direito (pessoas na voz e canais) */
         .menu-contexto {
-            position: fixed; z-index: 1100; min-width: 240px; background: var(--painel);
+            position: fixed; z-index: 3250; min-width: 240px; background: var(--painel);
             border: 1px solid var(--borda); border-radius: 8px; padding: 6px;
             box-shadow: 0 8px 24px rgba(0,0,0,0.55); display: flex; flex-direction: column; gap: 1px;
         }
@@ -182,6 +182,7 @@
         .item-menu.tem-submenu { position: relative; padding-right: 26px; }
         .item-menu.tem-submenu::after { content: '›'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 16px; color: var(--texto-fraco); }
         .item-menu.sub-aberto { background: rgba(255,255,255,0.08); }
+        .menu-contexto { max-height: calc(100vh - 20px); overflow-y: auto; }
         .menu-contexto.submenu { min-width: 200px; max-height: 70vh; overflow-y: auto; z-index: 1101; }
         .item-menu.marcado { color: var(--texto); font-weight: 700; background: rgba(88,101,242,0.16); }
         .titulo-submenu { padding: 4px 10px 2px; font-size: 11.5px; font-weight: 700; color: var(--texto-fraco); letter-spacing: .04em; text-transform: uppercase; }
@@ -518,10 +519,11 @@
         .imagem-mensagem .imagem-estado { font-size: 12px; color: var(--texto-fraco); padding: 8px; text-align: center; }
         .imagem-mensagem.erro { cursor: pointer; }
         .imagem-removida { margin-top: 4px; font-size: 12px; color: var(--texto-fraco); font-style: italic; }
-        .lightbox-imagem { position: fixed; inset: 0; z-index: 3500; background: rgba(0,0,0,0.85); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
+        .lightbox-imagem { position: fixed; inset: 0; z-index: 3500; background: rgba(0,0,0,0.9); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
         .lightbox-imagem.aberto { display: flex; }
-        .lightbox-imagem img { max-width: 92vw; max-height: 78vh; object-fit: contain; border-radius: 6px; background: #111; }
-        .lightbox-imagem .lightbox-barra { display: flex; gap: 8px; }
+        .lightbox-palco { flex: 1; align-self: stretch; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
+        .lightbox-imagem img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; background: #111; cursor: zoom-in; user-select: none; } .lightbox-palco.com-zoom img { cursor: grab; border-radius: 0; } .lightbox-palco.com-zoom:active img { cursor: grabbing; }
+        .lightbox-imagem .lightbox-barra { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; } .lightbox-barra .so-sinal { width: 42px; padding: 8px 0 !important; font-size: 18px; line-height: 1; } #lightbox-quanto { min-width: 66px; font-variant-numeric: tabular-nums; } .lightbox-barra button:disabled { opacity: .4; }
         .lightbox-nota { font-size: 12.5px; color: #c9cdd3; min-height: 1em; text-align: center; }
         .lightbox-imagem .lightbox-barra button { padding: 8px 14px; border-radius: 8px; background: var(--painel); border: 1px solid var(--borda); }
         .link-mensagem { color: #5eb1ff; text-decoration: underline; cursor: pointer; }
@@ -535,15 +537,27 @@
         }
         .barra-controles-voz select { width: auto; min-width: 150px; }
         .barra-controles-voz .espacador { flex: 1; }
-        #btn-atualizar-fontes { padding: 8px 10px; font-size: 14px; }
+        #btn-atualizar-fontes { padding: 8px 10px; display: inline-flex; align-items: center; }
         .opcao-discord { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--texto); cursor: pointer; }
         .opcao-discord input { width: auto; }
         .opcao-som { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--texto-fraco); white-space: nowrap; cursor: pointer; }
         .opcao-som input { width: auto; }
         #btn-transmitir-voz { background: var(--sinal); color: var(--sobre-sinal); }
         #btn-transmitir-voz:hover { background: #ff6b6b; }
-        #btn-parar-voz { background: transparent; border: 1px solid var(--sinal); color: var(--sinal); display: none; }
-        #btn-parar-voz:hover { background: rgba(255,77,77,0.1); }
+        #btn-parar-voz { background: var(--sinal); color: var(--sobre-sinal); display: none; }
+        #btn-parar-voz:hover { background: #ff6b6b; }
+        /* Enquanto transmite: uma linha só, com o que está no ar */
+        .no-ar, .btn-no-ar { display: none; }
+        .barra-controles-voz.ao-vivo > select, .barra-controles-voz.ao-vivo > #btn-atualizar-fontes { display: none; }
+        .barra-controles-voz.ao-vivo > .no-ar .ponto-ao-vivo { flex: none; } .barra-controles-voz.ao-vivo > .no-ar { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; }
+        .barra-controles-voz.ao-vivo { flex-wrap: nowrap; } .barra-controles-voz.ao-vivo > button, .barra-controles-voz.ao-vivo > .chip-espectadores { flex: none; white-space: nowrap; }
+        .barra-controles-voz.ao-vivo > .btn-no-ar { display: inline-block; background: rgba(255,255,255,.07); }
+        .barra-controles-voz.ao-vivo > .btn-no-ar:hover { background: rgba(255,255,255,.13); }
+        .no-ar-nome { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texto-fraco); } .no-ar-nome b { color: var(--texto); font-weight: 600; }
+        .no-ar-som { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--texto-fraco); padding-left: 10px; border-left: 1px solid var(--borda); }
+        /* Sua prévia escondida: um cartão no lugar do espelho */
+        .cartao-no-ar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 220px; padding: 24px; text-align: center; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; }
+        .cartao-no-ar svg { color: var(--texto-fraco); margin-bottom: 4px; } .cartao-no-ar b { font-size: 16px; } .cartao-no-ar p { margin: 0; max-width: 360px; font-size: 13.5px; line-height: 1.5; color: var(--texto-fraco); } .cartao-no-ar button { margin-top: 8px; }
 
         #painel-personalizado-voz {
             display: none; flex-direction: column; gap: 8px; padding: 10px;
@@ -579,18 +593,23 @@
         /* Várias transmissões: barra de cima, lado a lado com divisórias, tela escolhida */
         .barra-transmissoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0; font-size: 12.5px; }
         .bt-titulo { font-weight: 700; }
-        .bt-modos button { padding: 5px 10px; font-size: 12.5px; }
+        .barra-transmissoes .bt-modos { display: flex; flex: none; } .barra-transmissoes .bt-modos button { flex: none; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
         .bt-igualar, .bt-escolher, .bt-minha { background: rgba(255,255,255,0.06); padding: 5px 10px; font-size: 12.5px; border-radius: 6px; }
         .bt-minha.ativo { background: rgba(88,101,242,0.25); outline: 1px solid #5865f2; }
-        .bt-cheia { background: #5865f2; color: #fff; padding: 5px 10px; font-size: 12.5px; border-radius: 6px; }
+        .bt-cheia { background: rgba(255,255,255,0.06); padding: 5px 10px; font-size: 12.5px; border-radius: 6px; }
         /* Tela cheia com todas as transmissões: sem bordas, barra some e volta ao mexer o mouse */
         #grade-video:fullscreen { background: #000; padding: 4px; gap: 4px; width: 100vw; height: 100vh; position: relative; }
         #grade-video:fullscreen .barra-transmissoes { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 30; background: rgba(15,16,20,0.88); border: 1px solid rgba(255,255,255,0.12); padding: 6px 10px; border-radius: 10px; opacity: 0; transition: opacity .2s; max-width: calc(100% - 20px); }
         #grade-video:fullscreen.mostrar-barra .barra-transmissoes, #grade-video:fullscreen .barra-transmissoes:hover { opacity: 1; }
         #grade-video:fullscreen .bt-dica { display: none; }
+        #grade-video:fullscreen:has(> .tile-video:only-child) { padding: 0; }
         #grade-video:fullscreen .tile-video { border: none; border-radius: 0; }
         #grade-video:fullscreen .divisoria-juntas { flex-basis: 8px; }
-        #grade-video:fullscreen .menu-contexto { z-index: 40; }
+        #grade-video:fullscreen .menu-contexto, #grade-video:fullscreen .painel-audio-pessoa { z-index: 40; }
+        /* Mouse parado: some o ponteiro e os controles; fica só a imagem */
+        #grade-video:fullscreen .tile-rotulo, #grade-video:fullscreen .tile-volume, #grade-video:fullscreen .btn-tela-cheia { transition: opacity .2s; }
+        #grade-video:fullscreen:not(.mostrar-barra), #grade-video:fullscreen:not(.mostrar-barra) * { cursor: none !important; }
+        #grade-video:fullscreen:not(.mostrar-barra) .tile-rotulo, #grade-video:fullscreen:not(.mostrar-barra) .tile-volume, #grade-video:fullscreen:not(.mostrar-barra) .btn-tela-cheia, #grade-video:fullscreen:not(.mostrar-barra) .controles-escolhido { opacity: 0; }
         /* Lupa */
         .tile-video.com-zoom { cursor: grab; }
         .tile-video.arrastando-zoom { cursor: grabbing; }
@@ -619,14 +638,12 @@
         .tile-video.clicavel { cursor: pointer; }
         .tile-video video { width: 100%; height: 100%; object-fit: contain; display: block; }
         .tile-rotulo { position: absolute; left: 0; right: 0; bottom: 0; padding: 7px 10px; font-size: 12px; background: linear-gradient(to top, rgba(0,0,0,0.75), transparent); display: flex; align-items: center; gap: 6px; }
-        .diagnostico-info { margin-left: 8px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 10.5px; color: #c7cbd1; opacity: 0.85; }
+        .diagnostico-info { font-size: 12px; color: #c7cbd1; }
         .ponto-ao-vivo { width: 7px; height: 7px; border-radius: 50%; background: var(--sinal); box-shadow: 0 0 6px var(--sinal); animation: pulsar 1.6s ease-in-out infinite; flex-shrink: 0; }
         @keyframes pulsar { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         .btn-tela-cheia { z-index: 7; position: absolute; top: 7px; right: 7px; width: 28px; height: 28px; border-radius: 6px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.15); color: var(--texto); font-size: 14px; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 0.15s; }
         .tile-video:hover .btn-tela-cheia { opacity: 1; }
-        .btn-tela-cheia.pip { right: 42px; font-size: 12px; }
-        .btn-tela-cheia.cinema { right: 77px; font-size: 14px; }
-        .btn-tela-cheia.desenho { right: 112px; font-size: 13px; }
+        .btn-tela-cheia.mais { right: 42px; } .btn-tela-cheia { padding: 0; } .btn-tela-cheia svg { display: block; flex: none; }
         .btn-tela-cheia.desenho.ligado { opacity: 1; background: var(--acento); color: #14171b; }
         .canvas-desenho { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
         .canvas-desenho.ativo { pointer-events: auto; cursor: crosshair; }
@@ -840,7 +857,7 @@
         .item-membro .info-membro { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
         .item-membro .info-membro span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .item-membro .linha-nome { display: flex; align-items: center; gap: 6px; min-width: 0; }
-        .item-membro .linha-nome .selo-ao-vivo { margin-left: 0; }
+        .item-membro .linha-nome .selo-ao-vivo { margin-left: auto; }
         .item-membro .legenda-canal-voz { font-size: 10.5px; color: var(--texto-fraco); }
         .avatar-participante { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; color: #fff; flex-shrink: 0; }
         .item-membro.transmitindo .avatar-participante { box-shadow: 0 0 0 2px var(--sinal); }
@@ -873,7 +890,7 @@
         .cartao-arquivo .ca-barra > div { height: 100%; width: 0; background: linear-gradient(90deg, #3bd671, #ffb020); transition: width .15s linear; }
         .cartao-arquivo .ca-botoes { display: flex; gap: 6px; margin-top: 8px; }
         .cartao-arquivo .ca-botoes button { flex: 1; padding: 6px 8px; font-size: 12.5px; }
-        #container-notificacoes { position: fixed; bottom: 20px; right: 20px; z-index: 2000; display: flex; flex-direction: column-reverse; gap: 8px; pointer-events: none; }
+        #container-notificacoes { position: fixed; bottom: 20px; right: 20px; z-index: 3400; display: flex; flex-direction: column-reverse; gap: 8px; pointer-events: none; }
         .notificacao { background: var(--painel); border: 1px solid var(--borda); border-left: 3px solid var(--sinal); border-radius: 6px; padding: 12px 16px; font-size: 13px; max-width: 320px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); animation: entrar-notificacao 0.2s ease; }
         .notificacao.info { border-left-color: #3bd671; }
         @keyframes entrar-notificacao { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
@@ -931,6 +948,48 @@
         .codigo-convite { font-family: Consolas, monospace; font-size: 16px; letter-spacing: 0.08em; }
         .cartao-login .item-lista-ajustes button { padding: 4px 9px; font-size: 12px; }
         #inicio-erro, #ajustes-erro, #login-erro { color: var(--sinal); font-size: 12.5px; min-height: 0; }
+        /* ---------- Abertura: fica na frente até os servidores chegarem ---------- */
+        #tela-abertura { position: fixed; inset: 0; z-index: 2900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; background: radial-gradient(circle at 50% 44%, #2a1115, var(--bg) 46%); transition: opacity .22s; }
+        #tela-abertura.saindo { opacity: 0; pointer-events: none; } #tela-abertura[hidden] { display: none; }
+        .abertura-anel { position: relative; width: 190px; height: 190px; opacity: 0; animation: ab-surge .3s .25s forwards; } .abertura-anel svg { width: 100%; height: 100%; display: block; overflow: visible; }
+        .abertura-anel .trilho { stroke: #2b1b1f; } .abertura-anel .led { stroke: #ff4d4d; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; } .abertura-anel .led.a { animation: ab-acende 1.1s .3s ease-out forwards; } .abertura-anel .led.b { animation: ab-acende .9s .6s ease-out forwards; }
+        .abertura-anel .varre { stroke: #ffb3b3; stroke-linecap: round; stroke-dasharray: 9 91; transform-origin: 50% 50%; opacity: 0; animation: ab-surge .3s 1.4s forwards, ab-gira 1.7s 1.4s linear infinite; }
+        @keyframes ab-surge { to { opacity: 1; } } @keyframes ab-acende { to { stroke-dashoffset: 0; } } @keyframes ab-gira { to { transform: rotate(360deg); } }
+        .abertura-texto { min-height: 116px; text-align: center; padding: 0 24px; } .abertura-texto h2 { margin: 0; font: 700 28px/1.15 "Titulos", "Segoe UI", sans-serif; font-stretch: 88%; color: #fff; } .abertura-texto p { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: #aeb4bd; max-width: 34em; }
+        .abertura-texto button { margin-top: 18px; padding: 11px 20px; border-radius: 10px; font-size: 14.5px; }
+        #tela-abertura.sem-rede { background: var(--bg); } .sem-rede .abertura-anel .led { stroke: #4a3035; } .sem-rede .abertura-anel .varre { stroke: #ff4d4d; } .sem-rede .abertura-anel .centro { fill: #4a3035; stroke: #8a919a; } .sem-rede .abertura-anel .miolo { stroke: #6b4a50; }
+        @media (prefers-reduced-motion: reduce) { .abertura-anel, .abertura-anel * { animation: none !important; opacity: 1; stroke-dashoffset: 0 !important; } .abertura-anel .varre { opacity: 0; } }
+        /* ---------- Entrada: login, liberação, termos e primeiro servidor ---------- */
+        @font-face { font-family: "Titulos"; src: url(fonte-titulos.woff2) format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; font-display: swap; }
+        .entrada-lado { display: none; }
+        .tela-login.entrada { align-items: stretch; justify-content: flex-start; background: var(--bg); backdrop-filter: none; }
+        .entrada .entrada-lado { position: relative; display: flex; flex-direction: column; justify-content: space-between; flex: 0 0 46%; padding: 40px 44px; background: #0c0a0c; color: #fff; overflow: hidden; border-right: 1px solid #22181b; }
+        .cenario { position: absolute; inset: 0; } .setup { width: 100%; height: 100%; display: block; } .setup .fundo { transform: translate(calc(var(--mx, 0) * -26px), calc(var(--my, 0) * -18px)); } .setup .monitor { transform: translate(calc(var(--mx, 0) * -8px), 0); cursor: pointer; } .setup .gabinete { cursor: pointer; } .setup .teclado { transform: translate(calc(var(--mx, 0) * 7px), 0); }
+        .entrada-lado::after { content: ''; position: absolute; inset: 80% 0 0; background: linear-gradient(transparent, #0c0a0c 60%); pointer-events: none; }
+        .setup .vidro { fill: #0d0b0d; } .setup text { font: 500 15.5px Consolas, ui-monospace, "DejaVu Sans Mono", monospace; fill: #a8a0a2; white-space: pre; } .setup .titulo { font-weight: 700; font-size: 18px; fill: #ff5c5c; } .setup .forte { fill: #fff; font-weight: 700; } .setup .pronto { fill: #ff8080; } .setup .marca-monitor { font: 700 7px "Segoe UI", sans-serif; letter-spacing: .18em; fill: #4a4f57; }
+        .setup .tecla { fill: #1b1d22; stroke: #7a2a30; stroke-width: .9; transition: fill .45s; } .setup .tecla.acesa { fill: #ff4d4d; transition: none; } .setup .led { stroke: #ff4d4d; } .setup .botao-pc { fill: #ff4d4d; }
+        .setup .helice { animation: ent-gira 2.6s linear infinite; } .acelerado .helice { animation-duration: .5s; } @keyframes ent-gira { to { transform: rotate(360deg); } }
+        .setup .luzes { transition: opacity .3s; } .acelerado .aneis-led, .esperando .aneis-led { animation: ent-pulso 1.3s ease-in-out infinite; } @keyframes ent-pulso { 50% { opacity: .45; } }
+        .sem-luz .luzes { opacity: 0; } .sem-luz .tecla { stroke: #26292e; } .sem-luz .led { stroke: #2b2f35; } .sem-luz .botao-pc { fill: #5a6069; } .sem-luz .helice { animation-play-state: paused; }
+        .entrada-marca { position: relative; display: flex; align-items: center; gap: 11px; font: 800 22px/1 "Titulos", "Segoe UI", sans-serif; font-stretch: 85%; }
+        .entrada-marca::before { content: ''; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle, #ff4d4d 0 4px, #ff8080 4.5px 8px, #ff4d4d 8.5px); border: 3px solid #fff; box-sizing: border-box; }
+        .entrada-frase { position: relative; z-index: 1; margin: 0; font: 800 clamp(34px, 4.1vw, 74px)/1 "Titulos", "Segoe UI", sans-serif; font-stretch: 78%; letter-spacing: -.02em; text-wrap: balance; }
+        .entrada .cartao-login { flex: 1; width: auto; max-width: none; max-height: none; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); padding: 48px max(32px, calc((54vw - 430px) / 2)); justify-content: safe center; gap: 18px; }
+        .entrada .marca-login, .entrada .titulo-modal { margin: 0; font: 700 34px/1.1 "Titulos", "Segoe UI", sans-serif; font-stretch: 88%; letter-spacing: -.01em; } .entrada .marca-login .ponto { display: none; }
+        .entrada .dica-login { margin: 0; font-size: 15px; line-height: 1.5; color: #aeb4bd; } .entrada .cartao-login label { font-size: 14px; color: var(--texto); }
+        .entrada .cartao-login input:not([type=checkbox]):not([type=file]) { padding: 14px; font-size: 16px; border-radius: 10px; } .entrada .cartao-login button { padding: 14px; font-size: 15px; border-radius: 10px; }
+        .entrada .cartao-login .abas-inicio button { background: transparent; color: #aeb4bd; padding: 10px; font-size: 14px; border-radius: 8px; } .entrada .cartao-login .abas-inicio button.ativo { background: #2a3037; color: #fff; } .entrada .abas-inicio { background: var(--painel); padding: 4px; border-radius: 12px; }
+        .entrada #inicio-codigo { font: 600 24px/1.2 Consolas, ui-monospace, monospace !important; letter-spacing: .1em; text-align: center; text-transform: uppercase; } .entrada #inicio-codigo::placeholder { color: #4f5761; }
+        .entrada .termos-texto { scrollbar-color: #525a64 transparent; color: #aeb4bd; font-size: 14.5px; max-height: none; flex: 0 1 auto; min-height: 160px; } .entrada #login-erro, .entrada #inicio-erro { font-size: 14px; line-height: 1.45; } .entrada #login-erro:empty, .entrada #inicio-erro:empty { display: none; }
+        .sem-discord summary { cursor: pointer; font-size: 14px; color: #aeb4bd; padding: 6px 0; } .sem-discord summary:hover { color: #fff; } .sem-discord > div { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+        .espera-passos { list-style: none; margin: 0; padding: 0; } .espera-passos li { display: flex; gap: 12px; padding: 13px 0; border-top: 1px solid var(--borda); font-size: 15px; color: #aeb4bd; } .espera-passos li::before { content: ''; flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid #525a64; box-sizing: border-box; }
+        .espera-passos li.feito { color: var(--texto); } .espera-passos li.feito::before { border-color: #43c97b; background: #43c97b; box-shadow: inset 0 0 0 3px var(--bg); } .espera-passos li.agora { color: #fff; font-weight: 600; } .espera-passos li.agora::before { border-color: var(--sinal); }
+        .discord-dados { border: 1px solid var(--borda); border-radius: 12px; padding: 16px 18px; background: var(--painel); font-size: 14px; line-height: 1.5; color: #aeb4bd; } .discord-dados > b { display: block; font-size: 15.5px; color: #fff; } .discord-dados p { margin: 4px 0 0; }
+        .discord-dados .colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 14px 0; padding: 12px 0; border-block: 1px solid var(--borda); } .discord-dados .colunas strong { color: #fff; font-size: 13.5px; } .discord-dados ul { list-style: none; margin: 6px 0 0; padding: 0; } .discord-dados li { display: flex; gap: 8px; padding: 2px 0; } .discord-dados li::before { content: '✓'; color: #43c97b; font-weight: 700; } .discord-dados .nao li::before { content: '✕'; color: #ff8080; }
+        @media (max-width: 900px), (max-aspect-ratio: 5/4) { .tela-login.entrada { flex-direction: column; } .entrada .entrada-lado { flex: 0 0 250px; padding: 0; border-right: 0; border-bottom: 1px solid #22181b; } .entrada-lado::after { display: none; } .entrada .entrada-marca, .entrada .entrada-frase, #tela-termos .entrada-lado { display: none; } .setup { position: absolute; left: 50%; top: -178px; width: 540px; height: 720px; margin-left: -236px; } .entrada .cartao-login { padding: 26px max(22px, calc((100vw - 460px) / 2)); justify-content: flex-start; } #tela-termos .cartao-login { padding-top: max(26px, env(safe-area-inset-top)); } }
+        @media (min-width: 560px) and (max-width: 900px), (min-width: 560px) and (max-aspect-ratio: 5/4) { .setup { -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); } }
+        @media (max-height: 640px) and (min-width: 901px) { .entrada .cartao-login { padding-top: 24px; padding-bottom: 24px; gap: 12px; } }
+        @media (prefers-reduced-motion: reduce) { .setup * { animation: none !important; transition: none !important; } .setup .fundo, .setup .monitor, .setup .teclado { transform: none; } }
         /* Tela de login */
         .cartao-login button.btn-discord { background: #5865f2; color: #fff; }
         .cartao-login button.btn-discord:hover:not(:disabled) { background: #4752c4; }
@@ -987,6 +1046,11 @@
         .seletor-reacao { position: fixed; z-index: 3200; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.5); }
         .seletor-reacao button { background: none; font-size: 18px; padding: 4px 6px; border-radius: 6px; }
         .seletor-reacao button:hover { background: rgba(255,255,255,0.1); }
+        .emojis { position: fixed; z-index: 3200; width: 348px; max-width: calc(100vw - 16px); height: 372px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; background: var(--painel); border: 1px solid #343a42; border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.55); overflow: hidden; }
+        .emojis > input { flex: none; width: calc(100% - 20px); box-sizing: border-box; margin: 10px 10px 6px; padding: 9px 12px; font-size: 14px; border-radius: 8px; } .emojis-lista { flex: 1; overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; scrollbar-color: #4a525c transparent; position: relative; } .emojis-titulo { padding: 8px 4px 4px; font-size: 12px; font-weight: 600; color: var(--texto-fraco); }
+        .emojis-grade { display: grid; grid-template-columns: repeat(8, 1fr); } .emojis-grade button, .emojis-abas button { background: none; padding: 5px 0; font-size: 22px; line-height: 1.25; border-radius: 8px; } .emojis-grade button:hover, .emojis-abas button:hover { background: rgba(255,255,255,.1); } .emojis-grade .com-emote { display: flex; justify-content: center; align-items: center; }
+        .emojis-abas { display: grid; grid-template-columns: repeat(6, 1fr); padding: 4px 8px; border-top: 1px solid var(--borda); } .emojis-abas button { font-size: 17px; opacity: .75; } .emojis-abas button:hover { opacity: 1; } .emojis-vazio { padding: 24px 8px; text-align: center; font-size: 13.5px; color: var(--texto-fraco); }
+        .texto-mensagem.so-emoji { font-size: 40px; line-height: 1.25; }
         .previa-link { margin-top: 6px; max-width: 420px; padding: 8px 10px; border-left: 3px solid #5865f2; background: var(--painel); border-radius: 4px; cursor: pointer; white-space: normal; }
         .previa-link:hover { filter: brightness(1.15); }
         .previa-link .previa-site { font-size: 11px; color: var(--texto-fraco); }
@@ -995,11 +1059,6 @@
         .status-personalizado { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .status-personalizado:empty { display: none; }
         .item-membro .legenda-conquistas { font-size: 12px; letter-spacing: 1px; cursor: default; }
-        .linha-cargos { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; }
-        .selo-cargo { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 6px; line-height: 1.5; cursor: default; white-space: nowrap; }
-        .selo-cargo.fundador { color: #1a1300; background: linear-gradient(90deg, #f7d774, #e0a82e); box-shadow: 0 0 6px rgba(240, 190, 60, 0.45); }
-        .selo-cargo.moderador { color: #dbe6ff; background: #2c4a8f; }
-        .selo-cargo.dono { color: #e6fff4; background: #23795a; }
         .item-membro .selos-voz { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
         .item-membro .legenda-status { font-size: 10.5px; color: var(--texto-fraco); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
         .perfil-topo { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
@@ -1048,9 +1107,10 @@
         @keyframes ouro-brilha { 0%, 55% { background-position: 150% 0; } 85%, 100% { background-position: -50% 0; } }
         body:not(.medalhas-paradas) .vivo .emote .md { animation: emote-pula 1.6s ease-in-out infinite; }
         body.medalhas-paradas :is(.emote, .emote .md, .cartao-ganhou) { animation: none !important; }
+        .selo-cargo { display: inline-flex; align-items: center; flex-shrink: 0; font-size: 12px; font-weight: 600; line-height: 1; cursor: default; } .selo-cargo.dono { color: #4fc296; } .selo-cargo.moderador { color: #8fb0ff; } .selo-cargo.fundador { color: #e8b94a; }
+        .fila-medalhas { display: flex; align-items: center; gap: 4px; min-height: 28px; margin-left: -2px; } .fila-medalhas .risco { flex: none; width: 1px; height: 14px; margin: 0 4px; background: rgba(255,255,255,.16); }
+        .item-membro .info-membro { flex: 1; } .item-membro .linha-nome > span:first-child { font-size: 14.5px; font-weight: 600; } .item-membro.offline .linha-nome > span:first-child { font-weight: 500; }
         .item-membro .linha-nome .selo-nome, .item-membro .fila-medalhas, .item-membro .fila-medalhas .medalha { overflow: visible; }
-        .fila-medalhas { display: inline-flex; gap: 3px; }
-        .linha-cargos:has(.fila-medalhas) { overflow: visible !important; margin-left: -4px; }
         /* espaço para a moldura não encostar no nome */
         #lista-online .item-membro, #lista-offline .item-membro { gap: 15px; padding: 8px 6px 8px 13px; }
         #lista-online .avatar-participante, #lista-offline .avatar-participante { width: 32px; height: 32px; font-size: 13px; }
@@ -1222,16 +1282,22 @@
         .acesso-linha button { padding: 6px 12px; }
 
         /* ---- Administração: abas, cartões de denúncia, termos ---- */
-        .adm-abas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-        .adm-aba { background: rgba(255,255,255,0.05); color: var(--texto-fraco); padding: 7px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; }
-        .adm-aba:hover { color: var(--texto); }
-        .adm-aba.ativa { background: rgba(255,77,77,0.18); color: var(--texto); }
+        .adm-abas { display: flex; gap: 2px; margin-bottom: 14px; border-bottom: 1px solid var(--borda); overflow-x: auto; scrollbar-width: none; }
+        .adm-abas button { background: none; color: var(--texto-fraco); padding: 10px 13px; border-radius: 0; font-weight: 600; font-size: 14px; border-bottom: 2px solid transparent; white-space: nowrap; } .adm-abas button:hover, .adm-subabas button:hover { color: var(--texto); background: none; } .adm-abas button.ativa { color: #fff; border-bottom-color: var(--sinal); }
+        .adm-subabas { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; } .adm-subabas:empty { display: none; } .adm-subabas button { background: none; color: var(--texto-fraco); padding: 6px 11px; border-radius: 8px; font-weight: 600; font-size: 13px; } .adm-subabas button.ativa { background: rgba(255,255,255,.09); color: #fff; }
+        #adm-dica:empty { display: none; }
+        .adm-cartao { background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; overflow: hidden; } .adm-cartao .acesso-linha { background: none; border: 0; border-radius: 0; padding: 11px 14px; } .adm-cartao > * + * { border-top: 1px solid var(--borda) !important; }
+        .adm-numeros { display: grid; grid-template-columns: repeat(4, 1fr); } .adm-numeros > * { font: inherit; line-height: 1.4; padding: 14px 16px; text-align: left; background: none; border-radius: 0; border-top: 0 !important; color: var(--texto); } .adm-numeros > * + * { border-left: 1px solid var(--borda); } .adm-numeros b { display: block; font-size: 24px; font-weight: 700; line-height: 1.15; } .adm-numeros span { font-size: 12.5px; font-weight: 400; color: var(--texto-fraco); } .adm-numeros button:hover { background: rgba(255,255,255,.04); }
+        .adm-ponto { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #43c97b; } .adm-ponto.atencao { background: #f2b13c; } .adm-ponto.ruim { background: #ff4d4d; } .adm-atalhos { display: flex; flex-wrap: wrap; gap: 8px; }
+        .acesso-linha button.bom { background: #43c97b; color: #06200f; } .acesso-linha button.bom:hover { background: #5bd78e; } .acesso-linha button.mais { padding: 6px 10px; font-weight: 700; letter-spacing: 1px; }
+        .adm-form label input[type=checkbox] { width: 17px; height: 17px; flex: none; margin: 0 4px 0 0; accent-color: var(--sinal); }
+        @media (max-width: 620px) { .adm-numeros { grid-template-columns: 1fr 1fr; } .adm-numeros > :nth-child(3) { border-left: 0; } .adm-numeros > :nth-child(n+3) { border-top: 1px solid var(--borda) !important; } }
         .adm-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; background: rgba(255,255,255,0.04); border-radius: 8px; padding: 10px; }
         .adm-form input[type=text], .adm-form textarea, .adm-form select, .adm-busca { padding: 7px 10px; border-radius: 8px; background: #1b1e23; border: 1px solid var(--borda); color: var(--texto); font: inherit; }
         .adm-form textarea { flex: 1 1 100%; min-height: 60px; resize: vertical; }
         .adm-form label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
         .adm-busca { width: 100%; box-sizing: border-box; }
-        .adm-subtitulo { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--texto-fraco); margin: 10px 0 2px; }
+        .adm-subtitulo { font-size: 14.5px; font-weight: 700; color: var(--texto); margin: 14px 0 2px; } .adm-subtitulo:first-child { margin-top: 0; }
         .adm-detalhe { max-width: 720px; width: 92vw; }
         .adm-detalhe-corpo { max-height: 66vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; text-align: left; }
         .adm-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
@@ -1313,6 +1379,10 @@
     </style>
 </head>
 <body>
+    <div id="tela-abertura" role="status">
+        <div class="abertura-anel" aria-hidden="true"><svg viewBox="0 0 200 200" fill="none"><g transform="rotate(-90 100 100)"><circle class="trilho" cx="100" cy="100" r="94" stroke-width="4"/><circle class="led a" cx="100" cy="100" r="94" stroke-width="4" pathLength="100"/><circle class="trilho" cx="100" cy="100" r="70" stroke-width="2"/><circle class="led b" cx="100" cy="100" r="70" stroke-width="2" pathLength="100"/></g><circle class="varre" cx="100" cy="100" r="94" stroke-width="5" pathLength="100"/><circle class="centro" cx="100" cy="100" r="36" fill="#ff4d4d" stroke="#fff" stroke-width="5"/><circle class="miolo" cx="100" cy="100" r="15" stroke="#ff8f8f" stroke-width="7"/></svg></div>
+        <div class="abertura-texto"><h2 id="abertura-titulo"></h2><p id="abertura-dica"></p><button id="abertura-tentar" hidden>Tentar agora</button></div>
+    </div>
 
     <div class="fundo-app" id="fundo-app"></div>
 
@@ -1423,9 +1493,11 @@
 
             <!-- Voz -->
             <div class="area-voz" id="area-voz">
-                <div class="barra-controles-voz">
+                <div class="barra-controles-voz" id="barra-controles-voz">
+                    <!-- No ar: o que está sendo transmitido. As listas de escolher só aparecem antes de começar. -->
+                    <div class="no-ar" id="no-ar"><span class="ponto-ao-vivo"></span><span class="no-ar-nome"><b id="no-ar-fonte"></b></span><span class="no-ar-som" id="no-ar-som"></span></div>
                     <select id="select-fontes" aria-label="O que transmitir" disabled><option value="">Escolha o que transmitir...</option></select>
-                    <button id="btn-atualizar-fontes" title="Atualizar a lista de janelas (use depois de abrir um jogo)">🔄</button>
+                    <button id="btn-atualizar-fontes" title="Atualizar a lista de janelas (use depois de abrir um jogo)" aria-label="Atualizar a lista de janelas"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5"/></svg></button>
                     <select id="select-som-tela" class="opcao-som" title="Som que vai junto com a transmissão. &quot;Só o programa da janela&quot; manda só o som do programa transmitido (sem notificações nem o resto do PC). &quot;Som do PC&quot; manda tudo, menos o próprio Estrivisor (sem eco das vozes).">
                         <option value="programa">🔊 Som só do programa da janela</option>
                         <option value="pc">🔊 Som do PC (sem o Estrivisor)</option>
@@ -1434,7 +1506,9 @@
                     <div class="espacador"></div>
                     <span id="chip-espectadores" class="chip-espectadores" style="display:none"></span>
                     <button id="btn-transmitir-voz" disabled>Iniciar transmissão</button>
-                    <button id="btn-parar-voz">Parar transmissão</button>
+                    <button type="button" id="btn-trocar-fonte" class="btn-no-ar" aria-haspopup="menu">Trocar</button>
+                    <button type="button" id="btn-previa-minha" class="btn-no-ar"></button>
+                    <button id="btn-parar-voz">Parar</button>
                 </div>
 
                 <div id="painel-pendentes-voz">
@@ -1888,19 +1962,8 @@
 
             <section class="cfg-painel" id="cfg-painel-acesso">
                 <h2>Administração</h2>
-                <div class="adm-abas" id="adm-abas">
-                    <button class="adm-aba ativa" data-aba="pedidos">Pedidos <span class="adm-contador" id="adm-cont-pedidos" style="display:none;"></span></button>
-                    <button class="adm-aba" data-aba="pessoas">Pessoas</button>
-                    <button class="adm-aba" data-aba="servidores" data-so-admin="1">Servidores</button>
-                    <button class="adm-aba" data-aba="denuncias">Denúncias <span class="adm-contador" id="adm-cont-denuncias" style="display:none;"></span></button>
-                    <button class="adm-aba" data-aba="aovivo" data-so-admin="1">Ao vivo</button>
-                    <button class="adm-aba" data-aba="avisos" data-so-admin="1">Aviso geral</button>
-                    <button class="adm-aba" data-aba="chaves" data-so-admin="1">Chaves</button>
-                    <button class="adm-aba" data-aba="pioneiros" data-so-admin="1">Pioneiros</button>
-                    <button class="adm-aba" data-aba="espaco" data-so-admin="1">Espaço</button>
-                    <button class="adm-aba" data-aba="sistema" data-so-admin="1">Sistema</button>
-                    <button class="adm-aba" data-aba="historico">Histórico</button>
-                </div>
+                <div class="adm-abas" id="adm-abas" role="tablist"></div>
+                <div class="adm-subabas" id="adm-subabas"></div>
                 <div class="cfg-dica" id="adm-dica" style="margin-bottom:12px;"></div>
                 <div id="adm-conteudo" class="acesso-lista"></div>
             </section>
@@ -1928,9 +1991,12 @@
 
     <!-- Sala de cinema sincronizada -->
     <div id="lightbox-imagem" class="lightbox-imagem" role="dialog" aria-label="Imagem ampliada">
-        <img id="lightbox-img" alt="Imagem ampliada">
+        <div id="lightbox-palco" class="lightbox-palco"><img id="lightbox-img" alt="Imagem ampliada" draggable="false"></div>
         <div id="lightbox-nota" class="lightbox-nota"></div>
         <div class="lightbox-barra">
+            <button type="button" id="lightbox-menos" class="so-sinal" title="Afastar (tecla -)" aria-label="Afastar">−</button>
+            <button type="button" id="lightbox-quanto" title="Voltar ao tamanho da tela (tecla 0)">100%</button>
+            <button type="button" id="lightbox-mais" class="so-sinal" title="Aproximar (tecla + ou roda do mouse)" aria-label="Aproximar">+</button>
             <button type="button" id="lightbox-copiar">📋 Copiar imagem</button>
             <button type="button" id="lightbox-salvar">💾 Salvar</button>
             <button type="button" id="lightbox-fechar">Fechar</button>
@@ -2011,7 +2077,12 @@
     </div>
 
     <!-- Aceite dos termos de uso (aparece no primeiro login e quando os termos mudam) -->
-    <div id="tela-termos" class="tela-login" role="dialog" aria-modal="true">
+    <div id="tela-termos" class="tela-login entrada" role="dialog" aria-modal="true">
+        <div class="entrada-lado" aria-hidden="true">
+            <div id="cena-termos"></div>
+            <div class="entrada-marca">Estrivisor</div>
+            <p class="entrada-frase">Regras da casa.</p>
+        </div>
         <div class="cartao-login cartao-largo termos-cartao">
             <div class="titulo-modal">Termos de uso do Estrivisor</div>
             <div class="termos-texto" id="termos-texto">
@@ -2089,12 +2160,17 @@
 
     <!-- Primeira abertura / criar ou entrar num servidor -->
     <div id="tela-inicio" class="tela-login" role="dialog" aria-modal="true">
+        <div class="entrada-lado" aria-hidden="true">
+            <div id="cena-inicio"></div>
+            <div class="entrada-marca">Estrivisor</div>
+            <p class="entrada-frase" id="inicio-frase">Qual é a sala?</p>
+        </div>
         <div class="cartao-login cartao-largo">
             <div class="marca-login"><span class="ponto"></span> <span id="inicio-titulo">Bem-vindo ao Estrivisor</span></div>
             <div id="inicio-texto" class="dica-login"></div>
             <div class="abas-inicio">
-                <button id="inicio-aba-criar" class="ativo">Criar meu servidor</button>
-                <button id="inicio-aba-entrar">Entrar com convite</button>
+                <button id="inicio-aba-entrar" class="ativo">Entrar com convite</button>
+                <button id="inicio-aba-criar">Criar meu servidor</button>
             </div>
             <div id="inicio-criar" style="display:flex; flex-direction:column; gap:10px;">
                 <label for="inicio-nome">Nome do servidor</label>
@@ -2108,13 +2184,13 @@
                     </div>
                     <input type="file" id="inicio-arquivo" accept="image/*" style="display:none;">
                 </div>
-                <div class="dica-login">Cada pessoa pode ter 1 servidor. Depois você muda nome, ícone e canais quando quiser.</div>
+                <div class="dica-login">O servidor começa vazio, só com você: depois é só mandar o convite para os amigos. Cada pessoa pode ter 1, e dá para mudar nome, ícone e canais quando quiser.</div>
                 <button id="inicio-criar-ok">Criar servidor</button>
             </div>
             <div id="inicio-entrar" style="display:none; flex-direction:column; gap:10px;">
                 <label for="inicio-codigo">Código do convite</label>
                 <input type="text" id="inicio-codigo" maxlength="12" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false">
-                <div class="dica-login">Peça o código a quem já está no servidor. Ele vale por 7 dias.</div>
+                <div class="dica-login">Não tem o código? Peça a quem já está no servidor. Ele vale por 7 dias.</div>
                 <button id="inicio-entrar-ok">Entrar no servidor</button>
             </div>
             <div id="inicio-erro"></div>
@@ -2165,22 +2241,46 @@
     </div>
 
     <div id="tela-login" class="tela-login" role="dialog" aria-modal="true">
+        <div class="entrada-lado" aria-hidden="true">
+            <div id="cena-login"></div>
+            <div class="entrada-marca">Estrivisor</div>
+            <p class="entrada-frase" id="login-frase">Chama a galera pra call.</p>
+        </div>
         <div class="cartao-login">
-            <div class="marca-login"><span class="ponto"></span> Estrivisor</div>
+            <div class="marca-login"><span class="ponto"></span> <span id="login-titulo">Estrivisor</span></div>
 
             <!-- Sem conta: entrar -->
             <div id="login-entrar" style="display:flex; flex-direction:column; gap:12px;">
-                <div class="dica-login" style="margin:0;">Entre com a sua conta do Discord. É ela que confirma quem você é nos servidores dos amigos.</div>
+                <div class="dica-login" style="margin:0;">Você entra com a conta que já tem no Discord, sem criar senha nova. Na primeira vez, o dono do Estrivisor ainda precisa liberar você.</div>
                 <button id="btn-login-discord" class="btn-discord">Entrar com Discord</button>
                 <div id="login-aguardando" class="aguardando-login" style="display:none;">
                     <span>Abrimos o Discord no seu navegador. Autorize por lá e volte aqui.</span>
                     <button id="btn-login-cancelar" class="btn-secundario">Cancelar</button>
                 </div>
-                <div class="separador-login"><span>ou</span></div>
-                <label for="input-login-local">Entrar sem Discord, só com um nome</label>
+                <div class="discord-dados">
+                    <b>Sua senha fica no Discord</b>
+                    <p>O botão abre o site do Discord no seu navegador. Se ele pedir a senha, você digita lá, e ela não passa pelo Estrivisor.</p>
+                    <div class="colunas">
+                        <div><strong>O Estrivisor recebe</strong><ul><li>Seu nome</li><li>Sua foto</li><li>O número da sua conta (ID)</li></ul></div>
+                        <div class="nao"><strong>O Estrivisor não recebe</strong><ul><li>Sua senha</li><li>Seu e-mail</li><li>Mensagens, amigos e servidores de lá</li></ul></div>
+                    </div>
+                    <p>Também não dá para mandar mensagem nem mexer na sua conta. Antes de digitar a senha, confira se o endereço é <strong style="color:#fff">discord.com</strong>.</p>
+                    <p>Mudou de ideia? No Discord, abra Configurações &gt; Aplicativos autorizados e remova o Estrivisor.</p>
+                </div>
+                <details class="sem-discord"><summary>Entrar sem Discord</summary><div>
+                <label for="input-login-local">Escolha um nome</label>
                 <input type="text" id="input-login-local" placeholder="Ex: Mateus" maxlength="30">
                 <button id="btn-login-local" class="btn-secundario">Continuar sem Discord</button>
                 <div class="dica-login" style="margin:0;">Sem Discord você entra nos servidores dos amigos com um convite, mas não pode criar o seu.</div>
+                </div></details>
+            </div>
+
+            <!-- Entrou com o Discord, mas ainda não foi liberado -->
+            <div id="login-espera" style="display:none; flex-direction:column; gap:18px;">
+                <div class="dica-login">O seu pedido chegou para o dono do Estrivisor. Avise ele, ou quem te chamou, que você está esperando.</div>
+                <ul class="espera-passos"><li class="feito">Você entrou com o Discord</li><li class="agora">Falta liberarem você</li><li>Depois é só entrar de novo</li></ul>
+                <button id="btn-espera-entrar">Já me liberaram, entrar</button>
+                <button id="btn-espera-voltar" class="btn-secundario">Usar outra conta</button>
             </div>
 
             <!-- Com conta: apelido e sair -->
@@ -2213,6 +2313,9 @@
     <script src="./modulos/somboard.js"></script>
     <script src="./modulos/cinema.js"></script>
     <script src="./modulos/imagens.js"></script>
+    <script src="./modulos/entrada.js"></script>
+    <script src="./modulos/emojis.js"></script>
+    <script src="./modulos/administracao.js"></script>
     <script src="./estrivisor-app.js"></script>
 </body>
 </html>

@@ -25,3 +25,17 @@ test('transmissão: vigia só mexe quando chega imagem e a tela não mostra (tel
 test('transmissão: vigia ignora transmissão escondida ou fora da tela', () => {
   assert.match(app, /el\.isConnected && el\.getClientRects\(\)\.length && getComputedStyle\(el\)\.visibility !== 'hidden'/);
 });
+
+test('barra enquanto transmite: uma linha só, e nenhum botão antigo ficou sem função', () => {
+  const fsT = require('fs'); const pT = require('path'); const lerT = (f) => fsT.readFileSync(pT.join(__dirname, '..', 'app', 'tela', f), 'utf8');
+  const html = lerT('index.html'); const js = lerT('estrivisor-app.js');
+  for (const id of ['no-ar-fonte', 'no-ar-som', 'btn-trocar-fonte', 'btn-previa-minha', 'btn-parar-voz', 'chip-espectadores']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const x of ['alternarDesenho', 'requestPictureInPicture', 'alternarModoCinema()', 'minhaTelaEscondida']) assert.ok(js.includes(x), x);
+});
+
+test('tela cheia: quem entra é a área (o redesenho não derruba) e o modo da área não apaga a tela cheia do celular', () => {
+  const js = require('fs').readFileSync(require('path').join(__dirname, '..', 'app', 'tela', 'estrivisor-app.js'), 'utf8');
+  assert.ok(!/\btile\.requestFullscreen/.test(js)); // o quadro é refeito a cada mudança: nunca ele em tela cheia
+  const corpo = js.slice(js.indexOf('function renderizarVideo()'), js.indexOf('function adicionarTile('));
+  assert.ok(!corpo.includes('grade.className =') && corpo.includes('classeDaGrade(grade'));
+});

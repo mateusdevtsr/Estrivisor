@@ -71,7 +71,21 @@
         return lista.find((i) => i.kind === 'file' && TIPOS.includes(i.type)) || null;
     }
 
-    const api = { MAX_BYTES, LADO_MAXIMO, TIPOS, tipoPorBytes, dimensoesAlvo, deveReencodar, formatarTamanho, nomeDoArquivo, caixaDeExibicao, imagemRecebida, escolherImagemColada };
+  // ---- Zoom da imagem aberta ----
+  // z = 1 é a imagem inteira cabendo na tela; x e y = quanto ela saiu do centro. (px, py) = ponto que deve ficar parado, contado do centro.
+  const ZOOM_MAX = 8;
+  // Não deixa a imagem sair da tela: só anda o que sobra dela para fora.
+  function prenderZoom(e, t) {
+    const z = Math.min(ZOOM_MAX, Math.max(1, Number.isFinite(e.z) ? e.z : 1));
+    const lim = (v, img, tela) => { const m = Math.max(0, (img * z - tela) / 2); return Math.min(m, Math.max(-m, Number.isFinite(v) ? v : 0)) || 0; };
+    return { z, x: lim(e.x, t.largura, t.telaL), y: lim(e.y, t.altura, t.telaA) };
+  }
+  function darZoom(e, fator, px, py, t) {
+    const z = Math.min(ZOOM_MAX, Math.max(1, e.z * fator)); const k = z / e.z;
+    return prenderZoom({ z, x: px - (px - e.x) * k, y: py - (py - e.y) * k }, t);
+  }
+
+    const api = { ZOOM_MAX, prenderZoom, darZoom, MAX_BYTES, LADO_MAXIMO, TIPOS, tipoPorBytes, dimensoesAlvo, deveReencodar, formatarTamanho, nomeDoArquivo, caixaDeExibicao, imagemRecebida, escolherImagemColada };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.Imagens = api;
 })(typeof window !== 'undefined' ? window : globalThis);

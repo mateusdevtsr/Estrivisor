@@ -79,3 +79,18 @@ test('redirecionamento para dentro da rede é barrado', async () => {
     assert.strictEqual(await p.obter(`http://127.0.0.1:${porta}/`), null);
   } finally { s.close(); }
 });
+
+test('YouTube, TikTok e Spotify usam o endereço oficial de resumo; os outros, a página', () => {
+  const { resumoOficial, lerOembed } = require('../previa');
+  for (const u of ['https://www.youtube.com/watch?v=abc&t=10', 'https://youtu.be/abc', 'https://m.youtube.com/shorts/abc', 'https://music.youtube.com/watch?v=x']) assert.match(resumoOficial(u).url, /^https:\/\/www\.youtube\.com\/oembed\?format=json&url=https%3A/, u);
+  assert.strictEqual(resumoOficial('https://open.spotify.com/track/1').site, 'Spotify');
+  for (const u of ['https://exemplo.com/?x=https://youtu.be/abc', 'https://youtube.com.golpe.com/watch?v=1', 'https://www.youtube.com/']) assert.strictEqual(resumoOficial(u), null, u);
+  assert.deepStrictEqual(lerOembed('{"title":"Clipe &amp; tal","author_name":"Canal"}', 'YouTube'), { titulo: 'Clipe & tal', descricao: 'Canal', site: 'YouTube' });
+  for (const t of ['<html>', '{}', '{"title":5}', 'null']) { let r; try { r = lerOembed(t, 'x'); } catch (e) { r = 'erro'; } assert.strictEqual(r, null, t); }
+});
+test('página antiga em ISO-8859-1 mantém os acentos', () => {
+  const { textoDaPagina } = require('../previa');
+  assert.match(textoDaPagina(Buffer.from('<title>Promoção</title>', 'latin1'), 'text/html; charset=ISO-8859-1'), /Promoção/);
+  assert.match(textoDaPagina(Buffer.from('<meta charset="iso-8859-1"><title>Ação</title>', 'latin1'), 'text/html'), /Ação/);
+  assert.match(textoDaPagina(Buffer.from('<title>Ação</title>'), 'text/html; charset=inventado'), /Ação/);
+});

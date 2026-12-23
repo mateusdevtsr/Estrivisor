@@ -88,7 +88,7 @@ function criarMedalhas({ estatisticas, agora = () => Date.now(), ehFundador = ()
     const t = agora();
     const chave = usuario + '|' + servidorId;
     const ant = ligacoes.get(chave);
-    const canal = ctx.canal || null;
+    const canal = ctx.canal ? servidorId + '/' + ctx.canal : null; // salas de servidores diferentes podem ter o mesmo id
     if (canal) ligacoes.set(chave, { t, canal }); else ligacoes.delete(chave);
     if (!canal) { if (ant) saiu(usuario, ant.canal, t, ctx.sobraram || 0); return; }
     if (!ant || ant.canal !== canal) { if (ant) saiu(usuario, ant.canal, t, 1); entrou(usuario, canal, t); }

@@ -53,7 +53,7 @@ const { criarSessoes } = require('./sessoes');
 const { contaDoCodigo, ErroDiscord, montarPerfilDiscord } = require('./discord');
 const { criarLoginCelular, paginaVoltarAoApp } = require('./celular');
 const { criarNotificacoes, criarEnviadorFcm } = require('./notificacoes');
-const { criarConversas, ErroConversa } = require('./conversas');
+const { criarConversas, ErroConversa, limparMensagem } = require('./conversas');
 const { criarAmigos, ErroAmigos } = require('./amigos');
 const { criarAcesso } = require('./acesso');
 const { criarModeracao, ErroModeracao } = require('./moderacao');
@@ -467,7 +467,9 @@ app.post('/auth/sair', (req, res) => {
 // renova sozinho). Prazo curto = quem foi expulso não consegue reaproveitar um token velho.
 const VALIDADE_TOKEN_LIVEKIT = '2m';
 
+const vozEm = new Map(); // usuario -> servidor da última sala de voz em que entrou (veja a presença)
 async function criarToken(usuario, sala, nome, avatar, conta) {
+  if (interpretarSala(sala)) vozEm.set(usuario, sala.split('__')[0]);
   restricoesDeVoz.delete(`${sala}|${usuario}`); // entrou de novo: volta ao normal
   const at = new AccessToken(API_KEY, API_SECRET, {
     identity: usuario,
@@ -783,6 +785,7 @@ app.delete('/conta/dados', rota(async (req, res, usuario, sessao) => {
   metricas.apagarDe(usuario);
   estatisticas.apagarDe(usuario);
   medalhas.esquecer(usuario);
+  vozEm.delete(usuario);
   sonsDoServidor.apagarDe(usuario);
   chaves.apagarDe(usuario);
   adminExtra.apagarDe(usuario);
@@ -1041,9 +1044,17 @@ function conferirMeta(servidor, agora = false) {
 app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
   const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
   const { nome, avatar, canalVoz, status } = req.body || {};
-  const canalOk = typeof canalVoz === 'string' && servidor.canais.some((c) => c.id === canalVoz && c.tipo === 'voz') ? canalVoz : null;
+  // O app avisa todos os servidores da pessoa, e salas de servidores diferentes podem ter o mesmo id
+  // ("geral-voz"): só vale no servidor em que ela entrou de verdade.
+  const outroServidor = vozEm.has(usuario) && vozEm.get(usuario) !== servidor.id;
+  const canalOk = !outroServidor && typeof canalVoz === 'string' && servidor.canais.some((c) => c.id === canalVoz && c.tipo === 'voz') ? canalVoz : null;
   if (!presenca.has(servidor.id)) presenca.set(servidor.id, new Map());
-  const canalAnterior = (presenca.get(servidor.id).get(usuario) || {}).canalVoz;
+  const antes = presenca.get(servidor.id).get(usuario) || {};
+  const canalAnterior = antes.canalVoz;
+  // Dois aparelhos (PC na chamada e celular só aberto): o que está fora não tira o outro da sala.
+  const aparelho = sessao ? sessao.hash : '';
+  const outroEmVoz = !canalOk && canalAnterior && antes.aparelho !== aparelho && antes.ultimo > Date.now() - TTL_PRESENCA_MS;
+  if (outroEmVoz) { visto.set(usuario, Date.now()); return responderPresenca(res, servidor, usuario); }
   presenca.get(servidor.id).set(usuario, {
     nome: limparTexto(nome, 40) || (sessao && sessao.perfil.nome) || usuario,
     avatar: sessao ? (sessao.perfil.avatar || '') : limparAvatar(avatar),
@@ -1051,7 +1062,7 @@ app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
     canalVoz: canalOk,
     status: limparTexto(status, 60),
     transmitindo: Boolean(canalOk) && (req.body || {}).transmitindo === true, // "AO VIVO" na lista de canais
-    ultimo: Date.now(),
+    ultimo: Date.now(), aparelho,
   });
   visto.set(usuario, Date.now());
   // Estatísticas do perfil: o servidor mede o tempo sozinho a cada aviso (veja estatisticas.js).
@@ -1075,6 +1086,9 @@ app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
       privado: typeof corpo.perfilPrivado === 'boolean' ? corpo.perfilPrivado : undefined,
     });
   }
+  responderPresenca(res, servidor, usuario);
+}));
+function responderPresenca(res, servidor, usuario) {
   // Último número de mensagem de cada canal de texto: o app compara com o que já leu (não lidas).
   const ultimas = {};
   servidor.canais.filter((c) => c.tipo === 'texto').forEach((c) => { ultimas[c.id] = conversas.ultimaSeq(chaveCanal(servidor.id, c.id)); });
@@ -1082,11 +1096,13 @@ app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
   // Medalhas novas que o app ainda não mostrou (ele confirma em /conta/medalhas/vistas).
   const novas = medalhas.pendentes(usuario);
   res.json({ versao: servidor.versao, online: listarOnline(servidor.id), ultimas, medalhasNovas: novas.length ? novas.map(avisoPublico) : undefined });
-}));
+}
 
-app.post('/servidores/:id/presenca/sair', rota((req, res, usuario) => {
+app.post('/servidores/:id/presenca/sair', rota((req, res, usuario, sessao) => {
   repo.obter(req.params.id, usuario);
-  const canalAnterior = ((presenca.get(req.params.id) || new Map()).get(usuario) || {}).canalVoz;
+  const minha = (presenca.get(req.params.id) || new Map()).get(usuario) || {};
+  if (minha.canalVoz && minha.aparelho !== (sessao ? sessao.hash : '')) return res.json({ ok: true }); // quem está na chamada é o outro aparelho
+  const canalAnterior = minha.canalVoz;
   tirarPresenca(req.params.id, usuario);
   if (canalAnterior) medalhas.desligou(usuario, req.params.id, quantosNoCanal(req.params.id, canalAnterior, usuario));
   res.json({ ok: true });
@@ -1170,7 +1186,7 @@ function avisarDm(autor, para, msg) {
 
 // Emotes de medalha: só quem ganhou usa (reagir com 1 estrela de nível; mandar grande no chat é prêmio do ouro).
 function exigirEmote(usuario, texto, nivel) {
-  const id = conquistas.emoteDoCodigo(texto);
+  const id = conquistas.emoteDoCodigo(limparMensagem(texto)); // o mesmo texto que vai ser guardado
   if (!id) return;
   const meu = medalhas.emotesDe(medalhas.direitos(usuario)).find((e) => e.id === id);
   if (!meu) throw new ErroRegra(403, 'Você ainda não tem esse emote. Ele vem com uma medalha.');
@@ -1228,6 +1244,7 @@ function enviarComImagem(chave, usuario, sessao, req) {
   if (recentes.length >= 8) throw new ErroRegra(429, 'Calma! Muitas imagens enviadas de uma vez.');
   exigirRitmo(usuario);
   const corpo = req.body || {};
+  exigirEmote(usuario, corpo.texto, 3);
   const img = imagensDoChat.guardar(chave, corpo.dados, corpo.compacta);
   recentes.push(t); enviosDeImagem.set(usuario, recentes);
   let msg;
@@ -1247,10 +1264,11 @@ function entregarImagem(chave, seq, res) {
 setInterval(() => { const t = Date.now(); for (const [u, l] of enviosDeImagem) if (!l.some((x) => t - x < 60000)) enviosDeImagem.delete(u); }, 60000).unref();
 
 app.post('/servidores/:id/canais/:canalId/imagens', rota((req, res, usuario, sessao) => {
-  exigirCanalTexto(req.params.id, req.params.canalId, usuario);
+  const servidor = exigirCanalTexto(req.params.id, req.params.canalId, usuario);
   const r = enviarComImagem(chaveCanal(req.params.id, req.params.canalId), usuario, sessao, req);
   res.status(201).json({ mensagem: r.publica });
   avisarCanal(req.params.id, req.params.canalId, usuario, r.msg);
+  secretasDoCanal(servidor, req.params.canalId, usuario);
 }));
 app.get('/servidores/:id/canais/:canalId/mensagens/:seq/imagem', rota((req, res, usuario) => {
   exigirCanalTexto(req.params.id, req.params.canalId, usuario);
@@ -1384,9 +1402,9 @@ app.get('/servidores/:id/conquistas', rota((req, res, usuario) => {
     // vivos = emotes que ela já tem de prata para cima (aparecem animados)
     const vivos = medalhas.emotesDe(x).filter((e) => e.nivel >= 2).map((e) => e.id);
     if (v.moldura || x.pioneiro || v.destaque || v.cor || vivos.length) visuais[m.usuario] = { moldura: v.moldura || undefined, pioneiro: x.pioneiro || undefined, cor: v.cor || undefined, destaque: v.destaque || undefined, destaqueNivel: x.niveis[v.destaque] || undefined, vivos: vivos.length ? vivos : undefined };
-    const lista = medalhas.situacao(m.usuario).filter((c2) => c2.ganha).map((c2) => ({ id: c2.id, nivel: c2.nivel, unico: c2.niveis === 1 || undefined, icone: c2.icone, titulo: c2.titulo }))
+    const lista = medalhas.situacao(m.usuario).filter((c2) => c2.ganha).map((c2) => ({ id: c2.id, nivel: c2.nivel, unico: c2.niveis === 1 || undefined, icone: c2.icone, titulo: c2.titulo, desc: c2.desc }))
       .concat(x.secretas.map((id) => ({ id, nivel: 0, secreta: true, icone: '👻', titulo: TITULOS_MEDALHAS[id] })).filter((c2) => c2.titulo))
-      .concat(Object.keys(x.temporada).map((id) => ({ id, nivel: 0, temporada: true, icone: '🎖️', titulo: TITULOS_MEDALHAS[id] })).filter((c2) => c2.titulo));
+      .concat(Object.keys(x.temporada).map((id) => ({ id, nivel: 0, temporada: true, icone: '🎖️', titulo: TITULOS_MEDALHAS[id], desc: (conquistas.TEMPORADA.find((t) => t.id === id) || {}).desc })).filter((c2) => c2.titulo));
     lista.forEach((c2) => { quantos[c2.id] = (quantos[c2.id] || 0) + 1; });
     if (lista.length) situacoes.set(m.usuario, { lista, vitrine: v.vitrine });
   }
@@ -1904,6 +1922,27 @@ app.get('/admin/acesso', rota((req, res, usuario) => {
   res.json({ restrito: ACESSO_RESTRITO, ...acesso.listar(), denunciasAbertas: moderacao.abertas(), papel: acesso.ehAdmin(usuario) ? 'admin' : 'moderador' });
 }));
 
+// Resumo do painel do app: o que precisa de atenção, quem está usando agora e se está tudo funcionando.
+// O moderador recebe só pedidos, denúncias e números; versões e funcionamento são do administrador.
+app.get('/admin/resumo', rota((req, res, usuario) => {
+  exigirEquipe(usuario);
+  const limite = Date.now() - TTL_PRESENCA_MS;
+  const emChamada = new Set(); const salas = new Set(); const telas = new Set();
+  for (const [sid, mapa] of presenca) for (const [u, p] of mapa) if (p.canalVoz && p.ultimo > limite) { emChamada.add(u); salas.add(sid + '|' + p.canalVoz); if (p.transmitindo) telas.add(u); }
+  const saida = {
+    pedidos: acesso.listar().pedidos, denunciasAbertas: moderacao.abertas(),
+    agora: { online: presencaAgora().online, emChamada: emChamada.size, chamadas: salas.size, transmitindo: telas.size },
+  };
+  if (acesso.ehAdmin(usuario)) {
+    const v = metricas.versoesPorPessoa(30);
+    const comAcesso = v.pessoas.filter((p) => acesso.situacao(p.usuario).estado === 'ok');
+    saida.versoes = { nova: v.nova, total: comAcesso.length, atrasados: comAcesso.filter((p) => p.versao !== v.nova).map((p) => ({ usuario: p.usuario, nome: nomeConhecido(p.usuario) || p.usuario, versao: p.versao })) };
+    const foto = metricas.amostrasRecentes(1).pop();
+    saida.funcionamento = { ...rotasDoPainel.situacao(), voz: foto ? { ok: foto.livekitOk === true || foto.livekitOk === 1, latencia: foto.latencia, ts: foto.ts } : null };
+  }
+  res.json(saida);
+}));
+
 app.post('/admin/acesso/autorizar', rota((req, res, usuario) => {
   exigirEquipe(usuario);
   // Aceita "discord:123..." (botão do pedido) ou só os números do ID do Discord (liberar sem a pessoa ter pedido).
@@ -2394,7 +2433,7 @@ const PAINEL_REDIRECT_URI = String(process.env.PAINEL_REDIRECT_URI || '').trim()
 if (PAINEL_REDIRECT_URI && !/^https:\/\/[A-Za-z0-9.-]+\/painel\/retorno$/.test(PAINEL_REDIRECT_URI)) {
   console.warn('[aviso] PAINEL_REDIRECT_URI deveria ser https://api.SEU-DOMINIO/painel/retorno (o login do painel pode falhar).');
 }
-app.use('/painel', criarPainel({
+const rotasDoPainel = criarPainel({
   metricas, conversas, sessoes, repo, acesso, amigos, moderacao, chaves, downloads,
   ehAdmin: (u) => acesso.ehAdmin(u),
   contaDoCodigo,
@@ -2409,7 +2448,8 @@ app.use('/painel', criarPainel({
   pastaDados: path.dirname(ARQUIVO_DADOS),
   pastaBackups: String(process.env.BACKUP_DIR || '').trim() || null,
   imagens: () => imagensDoChat.situacao(),
-}));
+});
+app.use('/painel', rotasDoPainel);
 
 // Uma foto por minuto pro painel: quem está com o app aberto, quantos estão em chamada e
 // quantos estão transmitindo a tela (perguntando ao LiveKit). Também mede se o LiveKit responde.

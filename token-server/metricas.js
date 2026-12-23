@@ -276,6 +276,13 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     return [...cont.entries()].map(([versao, pessoas]) => ({ versao, pessoas })).sort((a, b) => compararVersoes(b.versao, a.versao));
   }
 
+  // A versão do app de cada pessoa que usou nos últimos "dias" dias, e a mais nova que alguém já usa.
+  function versoesPorPessoa(dias = 30) {
+    const limite = agora() - dias * DIA_MS;
+    const pessoas = Object.entries(dados.versoes).filter(([, v]) => v.ts >= limite).map(([usuario, v]) => ({ usuario, versao: v.v, ts: v.ts }));
+    return { nova: pessoas.map((p) => p.versao).sort(compararVersoes).pop() || null, pessoas };
+  }
+
   // Fotos por minuto das últimas "horas" horas.
   function amostrasRecentes(horas = 24) {
     const limite = agora() - horas * 60 * 60 * 1000;
@@ -311,7 +318,7 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     registrarDownloads: seguro(registrarDownloads), semear: seguro(semear, false), apagarDe: seguro(apagarDe, false),
     dadosDe: seguro(dadosDe, null), gravarAgora: seguro(gravarAgora),
     // leitura pro painel (erros aqui aparecem como erro no painel, não no app)
-    resumo, serie, versoesEmUso, amostrasRecentes, pessoasDiferentes,
+    resumo, serie, versoesEmUso, versoesPorPessoa, amostrasRecentes, pessoasDiferentes,
   };
 }
 
