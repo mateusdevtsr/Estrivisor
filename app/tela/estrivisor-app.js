@@ -844,7 +844,7 @@ function limparNomeServidor(texto) {
 }
 
 // Tudo que mostra o nome do servidor é atualizado aqui: cabeçalho, barra "Voz conectada",
-// título da janela e o status do Discord ("Online no Estrivisor" / "canal · servidor").
+// título da janela e o status do Discord ("Online agora" / "Geral, 4 pessoas").
 function aplicarNomeServidor() {
     document.title = `${servidorAtual.nome} — Estrivisor`;
     document.getElementById('nome-servidor-cabecalho').textContent = servidorAtual.nome;
@@ -938,6 +938,21 @@ function nomeConhecido(usuario) {
     const m = (servidorAtual.membros || []).find((x) => String(x.usuario) === u) || presencaParticipantes.get(u) || (amigosEstado.amigos || []).find((x) => String(x.usuario) === u);
     return m && m.nome ? m.nome : '';
 }
+// O X de fechar, igual em todos os painéis.
+function botaoX(aoFechar) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'x-fechar'; b.textContent = '✕'; b.title = 'Fechar (Esc)'; b.setAttribute('aria-label', 'Fechar');
+    b.addEventListener('click', (e) => { e.stopPropagation(); aoFechar(); }); return b;
+}
+// Janelas que só tinham o botão de fechar lá embaixo: ganham o X no canto, que faz a mesma coisa que ele.
+[['tela-novidades', 'novidades-fechar'], ['tela-perfil', 'perfil-fechar'], ['tela-adm-detalhe', 'adm-detalhe-fechar'], ['tela-resumo', 'resumo-fechar'], ['modal-ajustes', 'ajustes-fechar'],
+    ['modal-chave', 'chave-cancelar'], ['modal-denuncia', 'denuncia-cancelar'], ['modal-texto', 'modal-texto-cancelar']].forEach(([janela, botao]) => {
+    const cartao = document.querySelector(`#${janela} .cartao-login`); if (!cartao) return;
+    const c = getComputedStyle(cartao); const px = (v) => parseFloat(v) || 0;
+    const canto = document.createElement('div'); canto.className = 'x-canto'; canto.appendChild(botaoX(() => document.getElementById(botao).click()));
+    canto.style.top = `${6 - px(c.paddingTop)}px`; // ao rolar, continua no mesmo lugar (o navegador conta a partir da margem de dentro)
+    canto.style.margin = `${6 - px(c.paddingTop)}px ${6 - px(c.paddingRight)}px ${px(c.paddingTop) - 6 - px(c.rowGap)}px 0`; // no canto, sem empurrar o resto
+    cartao.prepend(canto);
+});
 let seletorReacaoAberto = null;
 function fecharSeletorReacao() {
     if (seletorReacaoAberto) { seletorReacaoAberto.remove(); seletorReacaoAberto = null; }
@@ -959,6 +974,7 @@ function abrirSeletorReacao(botao, aoEscolher) {
         b.addEventListener('click', () => { fecharSeletorReacao(); aoEscolher(window.Medalhas.codigoEmote(e.id)); });
         caixa.appendChild(b);
     });
+    { const x = botaoX(fecharSeletorReacao); x.style.gridColumn = '6'; x.style.justifySelf = 'center'; caixa.appendChild(x); }
     document.body.appendChild(caixa);
     const r = botao.getBoundingClientRect();
     const larg = caixa.offsetWidth, alt = caixa.offsetHeight;
@@ -999,7 +1015,8 @@ function abrirEmojis(botao, { aoEscolher, aoMandarEmote }) {
     window.Emojis.GRUPOS.forEach((g) => { const b = elemento('button', '', g.i); b.type = 'button'; b.title = g.titulo; b.addEventListener('click', () => { if (busca.value) { busca.value = ''; pintar(); } const t = lista.querySelector(`[data-grupo="${g.id}"]`); if (t) lista.scrollTop = t.offsetTop - lista.offsetTop; }); abas.appendChild(b); });
     busca.addEventListener('input', pintar);
     busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = lista.querySelector('.emojis-grade button'); if (b && busca.value.trim()) { b.click(); busca.value = ''; pintar(); } } });
-    pintar(); caixa.append(busca, lista, abas); document.body.appendChild(caixa);
+    const topo = elemento('div', 'emojis-topo'); topo.append(busca, botaoX(fecharSeletorReacao));
+    pintar(); caixa.append(topo, lista, abas); document.body.appendChild(caixa);
     const r = botao.getBoundingClientRect();
     caixa.style.left = Math.max(8, Math.min(window.innerWidth - caixa.offsetWidth - 8, r.right - caixa.offsetWidth)) + 'px';
     caixa.style.top = Math.max(8, r.top - caixa.offsetHeight - 8) + 'px';
@@ -2042,8 +2059,8 @@ function registrarEventosDaVoz(sala) {
         atualizarListaMembros();
     });
 
-    sala.on(E.ParticipantConnected, (p) => { if (atual()) { if (Date.now() - entradaNaVozEm >= 3000) tocarSomApp('entrou'); avisarFlutuante(`${(p && (p.name || p.identity)) || 'Alguém'} entrou`); aoEntrarParticipanteCinema(p); atualizarListaMembros(); atualizarSubMembrosVoz(); } });
-    sala.on(E.ParticipantDisconnected, (p) => { if (atual() && canalVozAtual && canalVozAtual.chamada && sala.remoteParticipants.size === 0) { mostrarNotificacao(`${canalVozAtual.chamada.nome} desligou.`, 'info'); sairCanalVoz(); return; } if (atual()) { if (Date.now() - entradaNaVozEm >= 3000) tocarSomApp('saiu'); avisarFlutuante(`${(p && (p.name || p.identity)) || 'Alguém'} saiu`); aoSairParticipanteArquivos(p && p.identity); aoSairParticipanteCinema(p && p.identity); tirarEspectador(p && p.identity); if (p && p.identity) desenhos.removerAutor(p.identity); atualizarListaMembros(); atualizarSubMembrosVoz(); } });
+    sala.on(E.ParticipantConnected, (p) => { if (atual()) { if (Date.now() - entradaNaVozEm >= 3000) tocarSomApp('entrou'); avisarFlutuante(`${(p && (p.name || p.identity)) || 'Alguém'} entrou`); aoEntrarParticipanteCinema(p); atualizarListaMembros(); atualizarSubMembrosVoz(); mudouGenteNaCall(); } });
+    sala.on(E.ParticipantDisconnected, (p) => { if (atual() && canalVozAtual && canalVozAtual.chamada && sala.remoteParticipants.size === 0) { mostrarNotificacao(`${canalVozAtual.chamada.nome} desligou.`, 'info'); sairCanalVoz(); return; } if (atual()) { if (Date.now() - entradaNaVozEm >= 3000) tocarSomApp('saiu'); mudouGenteNaCall(); avisarFlutuante(`${(p && (p.name || p.identity)) || 'Alguém'} saiu`); aoSairParticipanteArquivos(p && p.identity); aoSairParticipanteCinema(p && p.identity); tirarEspectador(p && p.identity); if (p && p.identity) desenhos.removerAutor(p.identity); atualizarListaMembros(); atualizarSubMembrosVoz(); } });
     sala.on(E.ActiveSpeakersChanged, (falantes) => {
         if (!atual()) return;
         identidadesFalando = new Set(falantes.map(p => p.identity));
@@ -2254,7 +2271,7 @@ document.getElementById('btn-sair-voz').addEventListener('click', async () => {
 
 // ---------- Discord Rich Presence ----------
 // Mostra no perfil do Discord da pessoa: "Compartilhando tela" (se estiver
-// transmitindo), "Em canal de voz" (se só estiver na chamada), ou nada.
+// transmitindo), "Na call com a galera" (se só estiver na chamada) ou "Online agora".
 // Título de janela vindo do sistema: tira quebras de linha e limita o tamanho.
 function limparTituloJanela(titulo) {
     const limpo = String(titulo || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2294,6 +2311,12 @@ document.getElementById('check-mostrar-janela').addEventListener('change', () =>
     atualizarPresencaDiscord();
 });
 
+// "Geral, 4 pessoas" (sozinho, só o nome do canal)
+function linhaDaCall(canal, pessoas) { return pessoas > 1 ? `${canal}, ${pessoas} pessoas` : canal; }
+// Entrou ou saiu gente da call: espera um pouco e manda uma vez só.
+let esperaPresencaDiscord = null;
+function mudouGenteNaCall() { clearTimeout(esperaPresencaDiscord); esperaPresencaDiscord = setTimeout(atualizarPresencaDiscord, 2000); }
+
 let modoPresencaDiscord = null; // 'online' | 'voz' | 'tela' | null
 let inicioPresencaDiscord = 0;
 
@@ -2323,10 +2346,13 @@ function atualizarPresencaDiscord() {
         return;
     }
 
+    const particular = canalVozAtual && canalVozAtual.chamada;
+    const pessoas = roomVoz ? roomVoz.remoteParticipants.size + 1 : 1;
+    const lugar = !canalVozAtual ? '' : particular ? 'Ligação particular' : linhaDaCall(canalVozAtual.nome, pessoas);
     const textos = {
-        online: { details: 'Online no Estrivisor', state: servidorAtual.nome },
-        voz:    { details: canalVozAtual && canalVozAtual.chamada ? 'Em uma ligação' : 'Em canal de voz', state: canalVozAtual ? (canalVozAtual.chamada ? 'Ligação particular' : `${canalVozAtual.nome} · ${servidorAtual.nome}`) : '' },
-        tela:   { details: descreverTransmissao(), state: canalVozAtual ? (canalVozAtual.chamada ? 'Ligação particular' : `${canalVozAtual.nome} · ${servidorAtual.nome}`) : '' }
+        online: { details: 'Online agora', state: servidorAtual.nome },
+        voz:    { details: particular ? 'Em uma ligação' : pessoas > 1 ? 'Na call com a galera' : 'Na call', state: lugar },
+        tela:   { details: descreverTransmissao(), state: lugar }
     };
 
     window.electronAPI.definirAtividadeDiscord({
@@ -3424,6 +3450,8 @@ document.getElementById('btn-soundboard-rodape').addEventListener('click', () =>
     const painel = document.getElementById('painel-soundboard');
     painel.style.display = painel.style.display === 'flex' ? 'none' : 'flex';
 });
+
+document.getElementById('soundboard-fechar').addEventListener('click', () => { document.getElementById('painel-soundboard').style.display = 'none'; });
 
 // Gera o som sinteticamente (Web Audio) e publica como uma faixa de áudio
 // temporária na sala — assim todo mundo no canal escuta, sem precisar de
@@ -5581,6 +5609,11 @@ function desenharPerfil(d) {
     aplicarAvatar(document.getElementById('perfil-avatar'), d.perfil.usuario, d.perfil.nome, urlAvatarSegura(d.perfil.avatar) || urlAvatarSegura(fotoConhecida));
     document.getElementById('perfil-resumo').style.display = d.perfil.meu ? '' : 'none';
     document.getElementById('perfil-status').style.display = d.perfil.meu ? '' : 'none';
+    {
+        const j = window.Jogos.validar(d.perfil.jogando); const linha = document.getElementById('perfil-jogando');
+        colocarArte(document.querySelector('#tela-perfil .perfil-topo'), j); linha.innerHTML = '';
+        if (j) linha.append(elemento('b', '', 'Jogando ' + j.nome), elemento('span', '', window.Jogos.haQuanto(j.desde)));
+    }
     const corpo = document.getElementById('perfil-corpo');
     corpo.innerHTML = '';
     if (d.novo) desenharPerfilNovo(d, corpo); else desenharNumerosAntigos(d, corpo);
@@ -6137,6 +6170,68 @@ function definirStatusPersonalizado(texto) {
 }
 mostrarStatusPersonalizado();
 
+// ---------- Jogando agora ----------
+// Desligado até a pessoa ligar. Quem descobre o jogo é o processo principal (só no Windows); daqui sai só o jogo.
+const CHAVE_MOSTRAR_JOGO = 'estrivisor_mostrar_jogo'; const CHAVE_JOGO_PERGUNTADO = 'estrivisor_mostrar_jogo_perguntado'; const CHAVE_MEUS_JOGOS = 'estrivisor_meus_jogos';
+const detectaJogo = Boolean(window.electronAPI && window.electronAPI.jogoAtual);
+let mostrarJogo = detectaJogo && lerFlag(CHAVE_MOSTRAR_JOGO); let jogoAtual = null; let relogioJogo = null;
+let meusJogos = []; try { const l = JSON.parse(localStorage.getItem(CHAVE_MEUS_JOGOS) || '[]'); if (Array.isArray(l)) meusJogos = l.filter((x) => x && typeof x.exe === 'string' && typeof x.nome === 'string').slice(0, 50); } catch (e) { /* começa vazio */ }
+const jogandoParaPing = () => (detectaJogo ? (mostrarJogo ? jogoAtual : null) : undefined); // o celular não sabe: não apaga o que o PC avisou
+async function conferirJogo() {
+    if (!mostrarJogo) return;
+    let j = null; try { j = await window.electronAPI.jogoAtual(meusJogos); } catch (e) { /* tenta na próxima */ }
+    if (!mostrarJogo || JSON.stringify(j) === JSON.stringify(jogoAtual)) return;
+    jogoAtual = j; fazerPing();
+}
+function definirMostrarJogo(sim) {
+    mostrarJogo = detectaJogo && sim; gravarFlag(CHAVE_MOSTRAR_JOGO, sim); gravarFlag(CHAVE_JOGO_PERGUNTADO, true);
+    document.getElementById('check-mostrar-jogo').checked = mostrarJogo; document.getElementById('meus-jogos').style.display = mostrarJogo ? '' : 'none';
+    clearInterval(relogioJogo); relogioJogo = null;
+    if (mostrarJogo) { relogioJogo = setInterval(conferirJogo, 15000); conferirJogo(); } else if (jogoAtual) { jogoAtual = null; fazerPing(); }
+}
+function desenharMeusJogos() {
+    const l = document.getElementById('meus-jogos-lista'); l.innerHTML = '';
+    meusJogos.forEach((x) => { const linha = elemento('div', 'cfg-linha'); const t = elemento('span', 'cfg-linha-texto'); t.append(elemento('b', '', x.nome), elemento('span', '', x.exe)); const b = elemento('button', '', 'Tirar'); b.type = 'button'; b.setAttribute('aria-label', 'Tirar ' + x.nome); b.addEventListener('click', () => guardarMeusJogos(meusJogos.filter((y) => y !== x))); linha.append(t, b); l.append(linha); });
+}
+function guardarMeusJogos(l) { meusJogos = l.slice(0, 50); try { localStorage.setItem(CHAVE_MEUS_JOGOS, JSON.stringify(meusJogos)); } catch (e) { /* vale só até fechar o app */ } desenharMeusJogos(); conferirJogo(); }
+async function adicionarJogo(e) {
+    const r = e.currentTarget.getBoundingClientRect(); const botao = e.currentTarget; botao.disabled = true; let lista = [];
+    try { lista = await window.electronAPI.jogoProgramas(); } catch (err) { /* lista vazia */ } botao.disabled = false;
+    if (!lista.length) return mostrarNotificacao('Não achei nenhum programa aberto. Abra o jogo e tente de novo.');
+    abrirMenu(r.left, r.bottom, () => ({ cabecalho: 'Qual destes é o jogo?', itens: lista.map((p, i) => ({ id: 'jogo-' + i, rotulo: (p.titulo || p.exe).slice(0, 50), dica: p.exe, acao: async () => {
+        const n = await pedirTexto({ titulo: 'Nome do jogo', dica: 'É assim que os outros vão ver.', valor: (p.titulo || p.exe.replace(/\.exe$/i, '')).slice(0, 40), max: 40 });
+        const nome = n && n.texto; if (nome) guardarMeusJogos([{ exe: p.exe, nome }, ...meusJogos.filter((x) => x.exe.toLowerCase() !== p.exe.toLowerCase())]);
+    } })) }));
+}
+// Pergunta uma vez, sem atrapalhar: nunca em chamada nem por cima de outra janela do app.
+function perguntarDoJogo() {
+    if (!detectaJogo || lerFlag(CHAVE_JOGO_PERGUNTADO)) return;
+    const ocupado = !contaAtual || !servidorAtual.id || vozConectada() || document.hidden || [...document.querySelectorAll('.tela-login, .tela-config')].some((x) => getComputedStyle(x).display !== 'none') || document.getElementById('modal-texto').style.display === 'flex';
+    if (ocupado) { setTimeout(perguntarDoJogo, 60000); return; }
+    pedirTexto({ titulo: 'Mostrar o que você está jogando?', dica: 'A arte do jogo aparece atrás do seu nome para os seus amigos e para quem está nos mesmos servidores. Só o nome do jogo sai do seu PC. Dá para mudar em Configurações > Privacidade.', semCampo: true, rotuloOk: 'Mostrar' }).then((r) => definirMostrarJogo(Boolean(r)));
+}
+if (detectaJogo) {
+    document.getElementById('cfg-grupo-jogando').style.display = '';
+    document.getElementById('check-mostrar-jogo').addEventListener('change', (e) => definirMostrarJogo(e.target.checked));
+    document.getElementById('meus-jogos-adicionar').addEventListener('click', adicionarJogo);
+    desenharMeusJogos(); if (lerFlag(CHAVE_JOGO_PERGUNTADO)) definirMostrarJogo(mostrarJogo); else setTimeout(perguntarDoJogo, 25000);
+}
+// Coloca (ou tira) a arte do jogo atrás de tudo. Tenta as imagens em ordem e só mostra a que carregar inteira.
+const artesProntas = new Map(); // endereço -> true (carregou) | false (não existe)
+function colocarArte(el, jogo) {
+    const antiga = el.querySelector(':scope > .arte-jogo'); if (antiga) antiga.remove();
+    el.classList.toggle('jogando', Boolean(jogo)); if (!jogo) return;
+    const arte = elemento('span', 'arte-jogo'); arte.setAttribute('aria-hidden', 'true'); el.prepend(arte);
+    const lista = window.Jogos.imagens(jogo);
+    const usar = (url) => { arte.style.backgroundImage = `url("${url}")`; };
+    const tentar = (i) => {
+        if (i >= lista.length) return; const url = lista[i]; const sei = artesProntas.get(url);
+        if (sei === true || url.startsWith('data:')) return usar(url); if (sei === false) return tentar(i + 1);
+        const img = new Image(); img.onload = () => { artesProntas.set(url, true); usar(url); }; img.onerror = () => { artesProntas.set(url, false); setTimeout(() => artesProntas.delete(url), 600000); tentar(i + 1); }; img.src = url;
+    };
+    tentar(0);
+}
+
 // ============================================================
 // Presença online: a cada ~10s o app avisa o servidor que está aberto (e em qual canal de voz).
 // Quem fica 1 minuto sem avisar some da lista. Não usa uma sala do LiveKit (que gastaria
@@ -6156,7 +6251,8 @@ function aplicarOnline(lista) {
             status: window.Social.limparStatus(p.status),
             conta: typeof p.conta === 'string' ? p.conta.slice(0, 40) : '',
             avatar: urlAvatarSegura(p.avatar),
-            transmitindo: p.transmitindo === true && typeof p.canalVoz === 'string'
+            transmitindo: p.transmitindo === true && typeof p.canalVoz === 'string',
+            jogando: window.Jogos.validar(p.jogando)
         });
     });
     atualizarListaOnline();
@@ -6172,7 +6268,7 @@ async function fazerPing() {
             nome: nomeUsuarioAtual,
             avatar: avatarUsuarioAtual || undefined,
             status: statusPersonalizado || undefined,
-            ...dadosDePerfilParaPing(),
+            ...dadosDePerfilParaPing(), jogando: jogandoParaPing(),
             // Só diz que está no canal depois de conectar de verdade (não durante a espera ou após uma falha).
             canalVoz: vozConectada() && canalVozAtual && !canalVozAtual.chamada ? canalVozAtual.id : null
         });
@@ -6199,7 +6295,7 @@ function pingarOutrosServidores() {
             nome: nomeUsuarioAtual,
             avatar: avatarUsuarioAtual || undefined,
             status: statusPersonalizado || undefined,
-            ...dadosDePerfilParaPing(),
+            ...dadosDePerfilParaPing(), jogando: jogandoParaPing(),
             canalVoz: null // a chamada é sempre no servidor aberto
         }).then((d) => registrarUltimasServidor(s.id, d && d.ultimas)).catch(() => {});
     });
@@ -6876,13 +6972,14 @@ function atualizarListaOnline() {
         aplicarMoldura(item.querySelector('.avatar-participante'), molduraDe(identity));
         { const nome = item.querySelector('.linha-nome'); const antesDe = nome.children[1] || null; nome.insertBefore(cargosDoNome(identity), antesDe); nome.insertBefore(selosDoNome(identity, 20, 'escolhida'), antesDe); pintarNome(nome.children[0], corDoNome(identity)); }
         { const medalhas = linhaConquistas(identity); if (medalhas) item.querySelector('.linha-nome').after(medalhas); }
+        if (info.jogando) { colocarArte(item, info.jogando); item.title = 'Jogando ' + info.jogando.nome; }
         if (identity !== obterIdentidadeUsuario()) {
             item.style.cursor = 'pointer';
             item.addEventListener('click', (e) => abrirMenuPessoa(e.clientX, e.clientY, identity, info.nome));
             item.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenuPessoa(e.clientX, e.clientY, identity, info.nome); });
         } else {
             item.style.cursor = 'pointer';
-            item.title = 'Ver o meu perfil (botão direito: mais opções)';
+            item.title = (info.jogando ? `Jogando ${info.jogando.nome}. ` : '') + 'Ver o meu perfil (botão direito: mais opções)';
             item.addEventListener('click', () => abrirPerfil(identity));
             item.addEventListener('contextmenu', (e) => { e.preventDefault(); abrirMenuPessoa(e.clientX, e.clientY, identity, info.nome); });
         }
@@ -9166,6 +9263,7 @@ setInterval(atualizarConexaoVoz, 2000);
 
 const popoverConexao = () => document.getElementById('popover-conexao');
 function fecharPopoverConexao() { popoverConexao().style.display = 'none'; }
+document.getElementById('pop-fechar').addEventListener('click', fecharPopoverConexao);
 document.getElementById('btn-conexao').addEventListener('click', (e) => {
     e.stopPropagation(); // não deixa o clique "entrar" no canal de voz pelo cartão
     const pop = popoverConexao();

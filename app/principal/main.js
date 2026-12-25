@@ -52,6 +52,7 @@ if (!TOKEN_SERVER_URL || !INVITE_KEY) {
 // - Se o Discord não estiver aberto, não dá erro: tenta de novo de tempos
 //   em tempos, em silêncio.
 // ============================================================
+const { montarCartao } = require('./discord-status');
 const DISCORD_CLIENT_ID = (process.env.DISCORD_CLIENT_ID || '').trim();
 
 let rpcClient = null;
@@ -67,12 +68,7 @@ function aplicarAtividadeDiscord() {
       rpcClient.clearActivity().catch(() => {});
       return;
     }
-    rpcClient.setActivity({
-      details: atividadeDiscord.details,
-      state: atividadeDiscord.state,
-      startTimestamp: new Date(atividadeDiscord.inicio),
-      instance: false
-    }).catch(() => {});
+    rpcClient.setActivity(montarCartao(atividadeDiscord)).catch(() => {});
   } catch (e) {
     // Qualquer falha aqui não pode derrubar o app.
   }
@@ -134,6 +130,7 @@ function conectarDiscordRpc() {
 
 // O renderer avisa o que a pessoa está fazendo; null limpa o status.
 responder('definir-atividade-discord', (event, atividade) => {
+  const antes = JSON.stringify(atividadeDiscord);
   if (atividade && typeof atividade === 'object') {
     atividadeDiscord = {
       details: String(atividade.details || '').slice(0, 120),
@@ -143,6 +140,7 @@ responder('definir-atividade-discord', (event, atividade) => {
   } else {
     atividadeDiscord = null;
   }
+  if (JSON.stringify(atividadeDiscord) === antes) return; // nada mudou: o Discord limita quantas trocas aceita
   aplicarAtividadeDiscord();
 });
 
@@ -1023,6 +1021,14 @@ function listarProgramasComJanela() {
     });
   });
 }
+// Jogando agora. A tela só pergunta quando a pessoa ligou a opção.
+const jogoAberto = require('./jogos').criarDetector();
+responder('jogo-atual', (evento, meus) => jogoAberto(meus));
+responder('jogo-programas', async () => {
+  const nomes = (await listarProgramasComJanela()).filter((p) => p && typeof p.ProcessName === 'string' && p.Id !== process.pid && !/^(estrivisor|electron|explorer|textinputhost|applicationframehost|systemsettings)$/i.test(p.ProcessName))
+    .map((p) => ({ exe: p.ProcessName.slice(0, 76) + '.exe', titulo: String(p.MainWindowTitle || '').slice(0, 60) }));
+  return nomes.filter((p, i) => nomes.findIndex((x) => x.exe === p.exe) === i).slice(0, 40);
+});
 const PROGRAMAS_DE_SOM = ['msedge', 'chrome', 'firefox', 'opera', 'brave', 'vivaldi', 'spotify', 'vlc', 'deezer', 'itunes', 'foobar2000', 'wmplayer', 'music.ui', 'mpc-hc64', 'potplayermini64'];
 responder('som-disponivel', () => Boolean(capturaSom()));
 responder('som-programas', async () => {

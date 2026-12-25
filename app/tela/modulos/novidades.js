@@ -12,6 +12,16 @@
   // semDiscord: true = aparece no app, mas o lançamento não é anunciado no Discord.
   const NOVIDADES = [
     {
+      versao: '3.18.0', titulo: 'Jogando agora',
+      itens: [
+        { i: '🎮', t: 'O jogo aparece atrás do nome', d: 'Abriu um jogo no PC, a arte dele vira o fundo da sua linha na lista de membros. No seu perfil também, com o nome e há quanto tempo você está jogando.' },
+        { i: '✅', t: 'Só se você quiser', d: 'O app pergunta uma vez. Se ligar, quem vê são os seus amigos e quem está nos mesmos servidores que você.', c: 'Configurações > Privacidade > Jogando agora' },
+        { i: '➕', t: 'Seu jogo não apareceu?', d: 'Jogos da Steam, da Epic e os mais famosos o app já conhece. Faltou algum? Deixe ele aberto e adicione na mão.', c: 'Configurações > Privacidade > Adicionar jogo' },
+        { i: '🖼️', t: 'Cara nova no Discord', d: 'Quem abrir seu perfil no Discord vê a arte do Estrivisor, a call em que você está com quantas pessoas, e um botão pra conhecer o app.', c: 'Pra não aparecer: Configurações > Geral > Discord' },
+        { i: '✖️', t: 'X em todo painel', d: 'Perfil, emojis, sons e outras janelas agora têm um X no canto pra fechar. Clicar fora continua funcionando onde já funcionava.' },
+      ]
+    },
+    {
       versao: '3.17.2', titulo: 'Correções no chat e no volume', semDiscord: true,
       itens: [
         { i: '💬', t: 'Mensagem no lugar certo', d: 'Se você trocava de canal enquanto a mensagem ainda ia, ela aparecia no canal errado e apagava o que você estava escrevendo. Corrigido.' },

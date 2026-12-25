@@ -23,7 +23,7 @@ const LIVEKIT = 'node_modules/livekit-client/dist/livekit-client.umd.js';
 const ARQUIVOS = [
   'index.html', 'estrivisor-app.js', 'fonte-titulos.woff2', 'fonte-titulos-LICENCA.txt', 'ruido/ruido-pacote.js',
   ...['estilo', 'areas', 'sons', 'ruido', 'arquivos', 'novidades', 'espectadores', 'desenho', 'social', 'perfil',
-    'somboard', 'cinema', 'imagens', 'medalhas', 'entrada', 'fimdeano', 'emojis', 'administracao'].map((m) => `modulos/${m}.js`)
+    'somboard', 'cinema', 'imagens', 'medalhas', 'entrada', 'fimdeano', 'jogos', 'emojis', 'administracao'].map((m) => `modulos/${m}.js`)
 ].map((rel) => ({ de: path.join(TELA, rel), rel })).concat([
   { de: path.join(RAIZ, 'app', 'icone.png'), rel: 'icone.png' },
   { de: path.join(RAIZ, LIVEKIT), rel: LIVEKIT }

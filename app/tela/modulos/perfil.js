@@ -36,7 +36,7 @@
     if (!d || typeof d !== 'object' || !d.perfil || typeof d.perfil !== 'object') return null;
     const n = d.numeros || {};
     return {
-      perfil: { usuario: texto(d.perfil.usuario, 100), nome: texto(d.perfil.nome, 40) || '?', avatar: typeof d.perfil.avatar === 'string' ? d.perfil.avatar : '', desde: inteiro(d.perfil.desde), meu: d.perfil.meu === true, privado: d.perfil.privado === true },
+      perfil: { usuario: texto(d.perfil.usuario, 100), nome: texto(d.perfil.nome, 40) || '?', avatar: typeof d.perfil.avatar === 'string' ? d.perfil.avatar : '', desde: inteiro(d.perfil.desde), meu: d.perfil.meu === true, privado: d.perfil.privado === true, jogando: d.perfil.jogando && typeof d.perfil.jogando === 'object' ? d.perfil.jogando : null },
       numeros: { voz: inteiro(n.voz), tela: inteiro(n.tela), msgs: inteiro(n.msgs), reacoes: inteiro(n.reacoes), maiorSessao: inteiro(n.maiorSessao), diasAtivos: inteiro(n.diasAtivos), sequenciaAtual: inteiro(n.sequenciaAtual), maiorSequencia: inteiro(n.maiorSequencia) },
       topJogos: (Array.isArray(d.topJogos) ? d.topJogos : []).slice(0, 3).map((j) => ({ nome: texto(j && j.nome, 40), s: inteiro(j && j.s) })).filter((j) => j.nome),
       topParceiros: (Array.isArray(d.topParceiros) ? d.topParceiros : []).slice(0, 3).map((p) => ({ nome: texto(p && p.nome, 40), s: inteiro(p && p.s) })).filter((p) => p.nome),

@@ -62,6 +62,7 @@ const { criarChaves, ErroChave } = require('./chaves');
 const { criarMetricas, compararVersoes } = require('./metricas');
 const { criarDownloads } = require('./downloads');
 const { criarPainel } = require('./painel');
+const { criarJogos } = require('./jogos');
 const { criarQuedas } = require('./quedas');
 const { criarMaquinas } = require('./maquinas');
 const { criarAvisos, duracao } = require('./avisos');
@@ -983,6 +984,8 @@ app.post('/convites/usar', rota((req, res, usuario) => {
 const TTL_PRESENCA_MS = 60 * 1000;
 const presenca = new Map(); // servidorId -> Map(usuario -> { nome, avatar, canalVoz, ultimo })
 const visto = new Map();    // usuario -> última vez que o app dele avisou que está aberto (em qualquer servidor)
+const jogos = criarJogos({ limparTexto, ttlMs: TTL_PRESENCA_MS, buscar: (...a) => buscarNaSteam(...a) }); // o que cada um está jogando
+let buscarNaSteam = (...a) => fetch(...a);
 const online = (usuario) => (visto.get(usuario) || 0) > Date.now() - TTL_PRESENCA_MS;
 function emVoz(usuario) {
   for (const mapa of presenca.values()) {
@@ -994,7 +997,7 @@ function emVoz(usuario) {
 
 function tirarPresencaDeTodos(usuario) {
   for (const mapa of presenca.values()) mapa.delete(usuario);
-  visto.delete(usuario);
+  visto.delete(usuario); jogos.tirar(usuario);
 }
 
 function tirarPresenca(servidorId, usuario) {
@@ -1028,7 +1031,7 @@ function listarOnline(servidorId) {
   const online = [];
   for (const [usuario, p] of mapa) {
     if (p.ultimo < limite) { mapa.delete(usuario); continue; }
-    online.push({ usuario, nome: p.nome, conta: p.conta && p.conta !== p.nome ? p.conta : undefined, avatar: p.avatar, canalVoz: p.canalVoz, status: p.status || '', transmitindo: p.transmitindo === true || undefined });
+    online.push({ usuario, nome: p.nome, conta: p.conta && p.conta !== p.nome ? p.conta : undefined, avatar: p.avatar, canalVoz: p.canalVoz, status: p.status || '', transmitindo: p.transmitindo === true || undefined, jogando: jogos.de(usuario) });
   }
   return online;
 }
@@ -1085,6 +1088,7 @@ function conferirMeta(servidor, agora = false) {
 app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
   const servidor = repo.obter(req.params.id, usuario); // 403 se não for membro
   const { nome, avatar, canalVoz, status } = req.body || {};
+  jogos.avisar(usuario, (req.body || {}).jogando);
   // O app avisa todos os servidores da pessoa, e salas de servidores diferentes podem ter o mesmo id
   // ("geral-voz"): só vale no servidor em que ela entrou de verdade.
   const outroServidor = vozEm.has(usuario) && vozEm.get(usuario) !== servidor.id;
@@ -1412,7 +1416,7 @@ app.get('/perfil/:id', rota((req, res, usuario) => {
   const podeVer = (u) => meu || u === usuario || (!estatisticas.ehPrivado(u) && (compartilhamServidor(usuario, u) || amigos.saoAmigos(usuario, u)));
   const parceiros = resumo.topParceiros.filter((p) => podeVer(p.usuario)).map((p) => ({ nome: nomeSemId(p.usuario), s: p.s }));
   res.json({
-    perfil: { usuario: id, nome: quem.nome, avatar: quem.avatar, desde: resumo.desde, meu, privado: meu ? resumo.privado : false },
+    perfil: { usuario: id, nome: quem.nome, avatar: quem.avatar, desde: resumo.desde, meu, privado: meu ? resumo.privado : false, jogando: online(id) ? jogos.de(id) : undefined },
     numeros: { voz: resumo.voz, tela: resumo.tela, msgs: resumo.msgs, reacoes: resumo.reacoes, maiorSessao: resumo.maiorSessao, diasAtivos: resumo.diasAtivos, sequenciaAtual: resumo.sequenciaAtual, maiorSequencia: resumo.maiorSequencia },
     topJogos: resumo.topJogos, topParceiros: parceiros,
     conquistas: medalhas.situacao(id),
@@ -2684,6 +2688,7 @@ module.exports = {
   app, repo, sessoes, conversas, amigos, acesso, chamadas, moderacao, chaves, metricas, downloads, adminExtra,
   _trocarRoomService: (novo) => { roomService = novo; },
   _trocarBuscaDiscord: (nova) => { buscarNoDiscord = nova; },
+  _trocarBuscaSteam: (nova) => { buscarNaSteam = nova; },
   notificacoes,
   _trocarEnviadorNotificacoes: (novo) => { enviadorFcm = novo; },
   _fotografar: fotografar, _conferirSaidas: conferirSaidas, _estatisticas: estatisticas,

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <!-- Só roda script do próprio app. Conexões: LiveKit (https/wss). Imagens: do app, data: (ícones e fundo) e avatares do Discord. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.discordapp.com; media-src 'self' blob: mediastream: data:; connect-src 'self' https://*.estrivisor.com.br wss://*.estrivisor.com.br https://*.livekit.cloud wss://*.livekit.cloud ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.discordapp.com https://*.steamstatic.com; media-src 'self' blob: mediastream: data:; connect-src 'self' https://*.estrivisor.com.br wss://*.estrivisor.com.br https://*.livekit.cloud wss://*.livekit.cloud ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
     <title>Estrivisor</title>
     <style>
         :root {
@@ -307,6 +307,13 @@
             background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px;
             box-shadow: 0 8px 24px rgba(0,0,0,0.55);
         }
+        /* X de fechar: o mesmo em todos os painéis. Nos que rolam, ele fica preso no canto (.x-canto). */
+        button.x-fechar.x-fechar { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; background: var(--painel); border: 1px solid var(--borda); color: var(--texto-fraco); }
+        button.x-fechar.x-fechar:hover { background: var(--botao); color: var(--texto); }
+        .x-canto { position: sticky; height: 0; flex: none; z-index: 5; display: flex; justify-content: flex-end; align-items: flex-start; }
+        body.celular button.x-fechar.x-fechar { width: 36px; height: 36px; font-size: 15px; }
+        .pop-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .painel-soundboard button.x-fechar { justify-content: center; text-align: center; }
+        .emojis-topo { display: flex; align-items: center; gap: 8px; flex: none; margin: 10px 10px 6px; }
         .pop-titulo { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--texto-fraco); text-transform: uppercase; margin-bottom: 2px; }
         .pop-linha { display: flex; justify-content: space-between; font-size: 13px; }
         .pop-linha span { color: var(--texto-fraco); }
@@ -1047,7 +1054,7 @@
         .seletor-reacao button { background: none; font-size: 18px; padding: 4px 6px; border-radius: 6px; }
         .seletor-reacao button:hover { background: rgba(255,255,255,0.1); }
         .emojis { position: fixed; z-index: 3200; width: 348px; max-width: calc(100vw - 16px); height: 372px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; background: var(--painel); border: 1px solid #343a42; border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.55); overflow: hidden; }
-        .emojis > input { flex: none; width: calc(100% - 20px); box-sizing: border-box; margin: 10px 10px 6px; padding: 9px 12px; font-size: 14px; border-radius: 8px; } .emojis-lista { flex: 1; overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; scrollbar-color: #4a525c transparent; position: relative; } .emojis-titulo { padding: 8px 4px 4px; font-size: 12px; font-weight: 600; color: var(--texto-fraco); }
+        .emojis-topo > input { flex: 1; min-width: 0; box-sizing: border-box; margin: 0; padding: 9px 12px; font-size: 14px; border-radius: 8px; } .emojis-lista { flex: 1; overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; scrollbar-color: #4a525c transparent; position: relative; } .emojis-titulo { padding: 8px 4px 4px; font-size: 12px; font-weight: 600; color: var(--texto-fraco); }
         .emojis-grade { display: grid; grid-template-columns: repeat(8, 1fr); } .emojis-grade button, .emojis-abas button { background: none; padding: 5px 0; font-size: 22px; line-height: 1.25; border-radius: 8px; } .emojis-grade button:hover, .emojis-abas button:hover { background: rgba(255,255,255,.1); } .emojis-grade .com-emote { display: flex; justify-content: center; align-items: center; }
         .emojis-abas { display: grid; grid-template-columns: repeat(6, 1fr); padding: 4px 8px; border-top: 1px solid var(--borda); } .emojis-abas button { font-size: 17px; opacity: .75; } .emojis-abas button:hover { opacity: 1; } .emojis-vazio { padding: 24px 8px; text-align: center; font-size: 13.5px; color: var(--texto-fraco); }
         .texto-mensagem.so-emoji { font-size: 40px; line-height: 1.25; }
@@ -1172,6 +1179,15 @@
         .emote:hover .md { animation: emote-pula .5s ease-out; }
         @keyframes emote-pula { 40% { transform: translateY(-9%) rotate(-5deg); } 70% { transform: translateY(0) rotate(4deg); } }
         .seletor-reacao .com-emote { display: flex; justify-content: center; padding: 3px; } .seletor-reacao .com-emote.primeiro { grid-column: 1; }
+        /* Jogando agora: a arte do jogo fica atrás de tudo, mais escura do lado do nome */
+        .item-membro.jogando, .perfil-topo.jogando { position: relative; overflow: hidden; isolation: isolate; background: #15181d; box-shadow: inset 0 0 0 1px rgba(255,255,255,.09); text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+        .arte-jogo { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: center / cover no-repeat; }
+        .arte-jogo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(9,11,14,.88), rgba(9,11,14,.62) 50%, rgba(9,11,14,.12)); }
+        .item-membro.jogando { border-radius: 9px; min-height: 60px; margin: 3px 0; color: #e8eaed; }
+        .item-membro.jogando:hover { background: #15181d; } .item-membro.jogando:hover .arte-jogo { filter: brightness(1.15); }
+        .item-membro.jogando .legenda-status { color: #d7dbe0; }
+        #tela-perfil .perfil-topo.jogando { border-radius: 12px; border: 0; min-height: 150px; background: #15181d; color: #fff; } #tela-perfil .perfil-topo.jogando .perfil-desde { color: #d7dbe0; }
+        .perfil-jogando { display: flex; flex-wrap: wrap; gap: 2px 7px; margin-top: 8px; font-size: 13.5px; } .perfil-jogando:empty { display: none; } .perfil-jogando span { color: #d7dbe0; }
         .perfil-nome { font-size: 18px; font-weight: 800; }
         .perfil-desde, .perfil-vazio { font-size: 12px; color: var(--texto-fraco); }
         .perfil-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
@@ -1454,6 +1470,7 @@
                 </div>
 
                 <div id="painel-soundboard" class="painel-soundboard" style="display:none;">
+                    <div class="pop-cab"><div class="sons-titulo">SONS</div><button id="soundboard-fechar" class="x-fechar" type="button" title="Fechar" aria-label="Fechar os sons">✕</button></div>
                     <button data-som="buzina">📯 Buzina</button>
                     <button data-som="aplausos">👏 Aplausos</button>
                     <button data-som="alarme">🚨 Alarme</button>
@@ -1581,7 +1598,7 @@
     </div>
 
     <div id="popover-conexao" class="popover-conexao">
-        <div class="pop-titulo">Conexão de voz</div>
+        <div class="pop-cab"><div class="pop-titulo">Conexão de voz</div><button id="pop-fechar" class="x-fechar" type="button" title="Fechar (Esc)" aria-label="Fechar">✕</button></div>
         <div class="pop-linha"><span>Latência</span><b id="pop-latencia">—</b></div>
         <div class="pop-linha"><span>Qualidade</span><b id="pop-qualidade">—</b></div>
         <div class="pop-linha"><span>Perda de pacotes</span><b id="pop-perda">—</b></div>
@@ -1686,6 +1703,14 @@
                     <div class="cfg-grupo-titulo">Seu perfil</div>
                     <label class="cfg-check" title="O servidor mede quanto tempo você fica em chamada, quantas mensagens manda etc. para montar o seu perfil, as conquistas e o resumo. Marcando esta opção, só você vê tudo isso."><input type="checkbox" id="check-perfil-privado"><span><b>Deixar meu perfil privado</b><span id="dica-perfil-privado">Só você vê o seu tempo em chamada, conquistas e resumo.</span></span></label>
                     <label class="cfg-check" title="Quando você transmite uma janela, guarda o título dela como 'jogo' no seu perfil (para mostrar seus jogos mais transmitidos). Desligado por padrão."><input type="checkbox" id="check-registrar-jogos"><span><b>Registrar o jogo que eu transmito</b><span>Guarda o título da janela no seu perfil. Se você transmitir o navegador, o título da aba também é guardado.</span></span></label>
+                </div>
+                <div class="cfg-grupo" id="cfg-grupo-jogando" style="display:none;">
+                    <div class="cfg-grupo-titulo">Jogando agora</div>
+                    <label class="cfg-check"><input type="checkbox" id="check-mostrar-jogo"><span><b>Mostrar o que estou jogando</b><span>A arte do jogo aparece atrás do seu nome para os seus amigos e para quem está nos mesmos servidores. Só o nome do jogo sai do seu PC.</span></span></label>
+                    <div id="meus-jogos" style="display:none;">
+                        <div id="meus-jogos-lista"></div>
+                        <div class="cfg-linha"><span class="cfg-linha-texto"><b>O jogo não apareceu?</b><span>Deixe ele aberto e escolha na lista. Ela só aparece para você.</span></span><button id="meus-jogos-adicionar" type="button">Adicionar jogo</button></div>
+                    </div>
                 </div>
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Mensagens de susto</div>
@@ -1972,7 +1997,7 @@
                 </div>
                 <div class="cfg-grupo" id="cfg-grupo-discord">
                     <div class="cfg-grupo-titulo">Discord</div>
-                    <label class="cfg-check" title="Mostra no seu perfil do Discord que você está usando o Estrivisor (online, em canal de voz ou transmitindo). Desmarque para não aparecer nada."><input type="checkbox" id="check-presenca-discord" checked><span><b>Mostrar o Estrivisor no meu perfil do Discord</b><span>Se você está online, em canal de voz ou transmitindo.</span></span></label>
+                    <label class="cfg-check" title="Mostra no seu perfil do Discord que você está usando o Estrivisor (online, em canal de voz ou transmitindo). Desmarque para não aparecer nada."><input type="checkbox" id="check-presenca-discord" checked><span><b>Mostrar o Estrivisor no meu perfil do Discord</b><span>A arte do app, se você está online, na call ou transmitindo, e quantas pessoas estão com você.</span></span></label>
                     <label class="cfg-check" id="rotulo-mostrar-janela" title="Mostra no seu perfil do Discord o nome da janela que você está transmitindo."><input type="checkbox" id="check-mostrar-janela" checked><span><b>Mostrar o nome da janela que eu transmito</b><span>Desmarque se o título puder revelar algo, como a aba do navegador.</span></span></label>
                 </div>
                 <div class="cfg-grupo">
@@ -2066,7 +2091,7 @@
         <div class="cartao-login cartao-largo">
             <div class="perfil-topo">
                 <span class="avatar-participante perfil-avatar" id="perfil-avatar"></span>
-                <div class="perfil-quem"><div class="perfil-nome" id="perfil-nome"></div><div class="perfil-titulo" id="perfil-titulo"></div><div class="perfil-desde" id="perfil-desde"></div></div>
+                <div class="perfil-quem"><div class="perfil-nome" id="perfil-nome"></div><div class="perfil-titulo" id="perfil-titulo"></div><div class="perfil-desde" id="perfil-desde"></div><div class="perfil-jogando" id="perfil-jogando"></div></div>
                 <span class="perfil-medalhao" id="perfil-medalhao"></span>
             </div>
             <!-- Está transmitindo a tela: a transmissão (ao vivo, se você está na mesma chamada) ou uma prévia -->
@@ -2090,14 +2115,14 @@
     <!-- Todas as medalhas, molduras e emotes (abre por cima do perfil) -->
     <div id="tela-medalhas" class="tela-login" role="dialog" aria-modal="true" aria-labelledby="medalhas-titulo">
         <div class="cartao-login cartao-largo">
-            <div class="medalhas-topo"><div><div class="titulo-modal" id="medalhas-titulo"></div><div class="perfil-vazio" id="medalhas-sub"></div></div><button id="medalhas-fechar" type="button">Fechar</button></div>
+            <div class="medalhas-topo"><div><div class="titulo-modal" id="medalhas-titulo"></div><div class="perfil-vazio" id="medalhas-sub"></div></div><button id="medalhas-fechar" class="x-fechar" type="button" title="Fechar (Esc)" aria-label="Fechar">✕</button></div>
             <div class="medalhas-abas" id="medalhas-abas"></div>
             <div id="medalhas-corpo"></div>
         </div>
     </div>
     <div id="tela-semana" class="tela-login" role="dialog" aria-modal="true" aria-labelledby="semana-titulo">
         <div class="cartao-login cartao-largo">
-            <div class="medalhas-topo"><div class="titulo-modal" id="semana-titulo">Destaques da semana</div><button id="semana-fechar" type="button">Fechar</button></div>
+            <div class="medalhas-topo"><div class="titulo-modal" id="semana-titulo">Destaques da semana</div><button id="semana-fechar" class="x-fechar" type="button" title="Fechar (Esc)" aria-label="Fechar">✕</button></div>
             <div id="semana-corpo"></div>
         </div>
     </div>
@@ -2343,6 +2368,7 @@
     <script src="./modulos/desenho.js"></script>
     <script src="./modulos/social.js"></script>
     <script src="./modulos/perfil.js"></script>
+    <script src="./modulos/jogos.js"></script>
     <script src="./modulos/medalhas.js"></script>
     <script src="./modulos/somboard.js"></script>
     <script src="./modulos/cinema.js"></script>

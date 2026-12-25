@@ -39,6 +39,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Servidores, canais, convites e presença (tudo passa pelo processo principal)
   apiServidor: (dados) => ipcRenderer.invoke('api-servidor', dados),
 
+  // Jogando agora: o jogo aberto neste PC (só no Windows) e os programas para adicionar um jogo na mão
+  ...(process.platform === 'win32' || process.env.ESTRIVISOR_TESTE_JOGOS ? { jogoAtual: (meus) => ipcRenderer.invoke('jogo-atual', meus), jogoProgramas: () => ipcRenderer.invoke('jogo-programas') } : {}),
+
   // Rich Presence do Discord (null limpa o status)
   definirAtividadeDiscord: (atividade) => ipcRenderer.invoke('definir-atividade-discord', atividade),
 
