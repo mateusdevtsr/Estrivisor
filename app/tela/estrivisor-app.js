@@ -307,6 +307,8 @@ async function encerrarContaNoApp() {
     presencaParticipantes.clear();
     sessaoIniciadaPara = null;
     contaAtual = null;
+    // A marcação era da conta que saiu: não pode passar para a próxima que entrar neste aparelho.
+    vezesPrivacidade++; if (privacidadeNaConta) { privacidadeNaConta = false; mostrarPerfilPrivado(false); }
     identidadeUsuarioAtual = '';
     nomeUsuarioAtual = '';
     avatarUsuarioAtual = null;
@@ -457,7 +459,7 @@ function lerVolumesSalvos() {
     volumesSalvos = {};
     try {
         const bruto = JSON.parse(localStorage.getItem(CHAVE_VOLUMES) || '{}');
-        Object.entries(bruto || {}).slice(0, 200).forEach(([id, v]) => {
+        Object.entries(bruto || {}).slice(-200).forEach(([id, v]) => {
             const ok = (n) => Number.isFinite(n) && n >= 0 && n <= VOLUME_MAXIMO;
             if (v && typeof v === 'object') volumesSalvos[id] = { microfone: ok(v.microfone) ? v.microfone : 100, compartilhamento: ok(v.compartilhamento) ? v.compartilhamento : 100, musica: ok(v.musica) ? v.musica : 100 };
         });
@@ -465,8 +467,12 @@ function lerVolumesSalvos() {
     return volumesSalvos;
 }
 function salvarVolumes() {
-    const saida = {};
-    volumesPorIdentidade.forEach((v, id) => { if (v.microfone !== 100 || v.compartilhamento !== 100 || v.musica !== 100) saida[id] = { microfone: v.microfone, compartilhamento: v.compartilhamento, musica: v.musica }; });
+    // Parte do que já estava guardado: aqui na memória só tem quem apareceu desde que o app abriu (e o resto se perdia).
+    const saida = { ...lerVolumesSalvos() };
+    volumesPorIdentidade.forEach((v, id) => {
+        delete saida[id]; // volta para o fim da fila: no limite de 200, quem sai é quem você não mexe há mais tempo
+        if (v.microfone !== 100 || v.compartilhamento !== 100 || v.musica !== 100) saida[id] = { microfone: v.microfone, compartilhamento: v.compartilhamento, musica: v.musica };
+    });
     volumesSalvos = saida;
     try { localStorage.setItem(CHAVE_VOLUMES, JSON.stringify(saida)); } catch (e) {}
 }
@@ -891,6 +897,7 @@ function marcarLida(chave, seq) {
 }
 // Guarda os "últimos números" que o servidor informou. Na primeira vez que vê uma conversa,
 // considera tudo como lido (senão o histórico antigo viraria uma enxurrada de não lidas).
+const lidaAlta = {}; // conversa -> quantas respostas seguidas com o "lido" acima da última
 function registrarUltimas(mapa) {
     let mudouLidas = false;
     Object.keys(mapa || {}).forEach((chave) => {
@@ -898,7 +905,10 @@ function registrarUltimas(mapa) {
         // Chegou mensagem nova numa conversa que você não está lendo agora: toca o som.
         if (ultimasConhecidas[chave] !== undefined && v > ultimasConhecidas[chave] && v > (lidasMapa[chave] || 0)) somDeMensagem(chave, v);
         ultimasConhecidas[chave] = v;
-        if (lidasMapa[chave] === undefined) { lidasMapa[chave] = v; mudouLidas = true; }
+        // "Lido" maior que a última mensagem não existe (canal apagado e recriado, ou a falha antiga do chat): sem baixar, ele nunca mais avisava.
+        // (Três respostas seguidas: uma só pode ser um aviso atrasado, de antes da mensagem que você acabou de mandar.)
+        lidaAlta[chave] = lidasMapa[chave] > v ? (lidaAlta[chave] || 0) + 1 : 0;
+        if (lidasMapa[chave] === undefined || lidaAlta[chave] >= 3) { lidasMapa[chave] = v; lidaAlta[chave] = 0; mudouLidas = true; }
     });
     if (mudouLidas) salvarLidas();
 }
@@ -1458,7 +1468,7 @@ function criarChat({ container, input, aoSemAcesso }) {
             desenharTudo();
             container.scrollTop = container.scrollHeight - alturaAntes;
         } catch (e) { /* tenta de novo na próxima rolagem */ }
-        carregandoAntigas = false;
+        if (meu === token) carregandoAntigas = false;
     }
     container.addEventListener('scroll', () => { if (ativo && container.scrollTop < 60) carregarAntigas(); });
 
@@ -1537,24 +1547,42 @@ function criarChat({ container, input, aoSemAcesso }) {
 
     async function enviar() {
         if (!ativo || !cfg || enviando) return;
-        const texto = input.value.trim().slice(0, 2000);
+        const escrito = input.value;
+        const texto = escrito.trim().slice(0, 2000);
         if (!texto && !anexo) return;
+        // Guarda ONDE a mensagem foi escrita: se você trocar de conversa antes de o servidor responder, a resposta
+        // não pode mexer na conversa nova (aparecia no canal errado, apagava o rascunho e o canal parava de avisar).
+        const meu = token; const caminho = cfg.caminho; const chaveLida = cfg.chaveLida;
         enviando = true;
         try {
             let r;
             if (anexo) {
                 const envio = anexo;
-                r = await api('POST', cfg.caminho.replace(/\/mensagens$/, '/imagens'), {
+                r = await api('POST', caminho.replace(/\/mensagens$/, '/imagens'), {
                     texto, nome: obterNomeUsuario(), dados: await blobParaBase64(envio.blob), largura: envio.w, altura: envio.h,
                     compacta: envio.mini ? await blobParaBase64(envio.mini) : undefined,
                 });
-                limparAnexo();
-            } else r = await api('POST', cfg.caminho, { texto, nome: obterNomeUsuario() });
-            input.value = ''; input.style.height = 'auto';
-            anexar([r.mensagem], true);
+                if (meu === token && anexo === envio) limparAnexo();
+            } else r = await api('POST', caminho, { texto, nome: obterNomeUsuario() });
+            if (meu !== token) { marcarLida(chaveLida, r.mensagem.seq); return; }
+            if (input.value === escrito) { input.value = ''; input.style.height = 'auto'; } // o que você digitou enquanto enviava fica
+            await mostrarMinha(r.mensagem, meu);
         } catch (err) {
             mostrarNotificacao('A mensagem não foi enviada: ' + (err && err.message ? err.message : 'erro desconhecido'));
-        } finally { enviando = false; }
+        } finally { if (meu === token) enviando = false; }
+    }
+    // Mostra a minha mensagem. Se o número dela pulou algum, alguém escreveu logo antes: busca primeiro, senão a
+    // mensagem do amigo só aparecia segundos depois e sem som.
+    async function mostrarMinha(m, meu) {
+        if (carregou && m.seq > maxSeq() + 1) {
+            try {
+                const r = await api('GET', `${cfg.caminho}?depois=${maxSeq()}`);
+                if (meu !== token) return;
+                anotarUltima(r);
+                anexar(r.mensagens.filter((x) => x.seq < m.seq), false);
+            } catch (e) { /* aparece na próxima conferência */ }
+        }
+        if (meu === token) anexar([m], true);
     }
     // Emojis (e os emotes de medalha) ao lado do campo. Emoji entra no texto, onde está o cursor; o emote vai sozinho, grande.
     const botaoEmote = document.createElement('button');
@@ -1569,7 +1597,7 @@ function criarChat({ container, input, aoSemAcesso }) {
         aoMandarEmote: async (codigo) => {
             if (!ativo || !cfg) return;
             const meu = token;
-            try { const d = await api('POST', cfg.caminho, { texto: codigo, nome: obterNomeUsuario() }); if (meu === token) anexar([d.mensagem], true); }
+            try { const d = await api('POST', cfg.caminho, { texto: codigo, nome: obterNomeUsuario() }); if (meu === token) await mostrarMinha(d.mensagem, meu); }
             catch (err) { mostrarNotificacao('O emote não foi enviado: ' + err.message); }
         },
     }); });
@@ -1590,19 +1618,23 @@ function criarChat({ container, input, aoSemAcesso }) {
         } catch (err) { mostrarNotificacao('Não consegui reagir: ' + err.message); }
     }
     async function editar(m) {
+        const meu = token; const caminho = cfg.caminho; // a conversa pode mudar com a janela aberta
         const r = await pedirTexto({ titulo: 'Editar mensagem', dica: 'Enter confirma; Shift+Enter quebra a linha.', valor: m.texto, max: 2000, multilinha: true });
         if (!r || !r.texto.trim() || r.texto === m.texto) return;
         try {
-            const d = await api('PATCH', `${cfg.caminho}/${m.seq}`, { texto: r.texto });
+            const d = await api('PATCH', `${caminho}/${m.seq}`, { texto: r.texto });
+            if (meu !== token) return;
             const i = msgs.findIndex((x) => x.seq === m.seq);
             if (i >= 0) { msgs[i] = d.mensagem; const fundo = noFundo(); desenharTudo(); if (fundo) descerAoFim(); }
         } catch (err) { mostrarNotificacao('Não consegui editar: ' + err.message); }
     }
     async function apagar(m) {
+        const meu = token; const caminho = cfg.caminho;
         const r = await pedirTexto({ titulo: 'Apagar mensagem?', dica: 'Ela some pra todo mundo.', semCampo: true, rotuloOk: 'Apagar' });
         if (!r) return;
         try {
-            await api('DELETE', `${cfg.caminho}/${m.seq}`);
+            await api('DELETE', `${caminho}/${m.seq}`);
+            if (meu !== token) return;
             msgs = msgs.filter((x) => x.seq !== m.seq);
             const fundo = noFundo(); desenharTudo(); if (fundo) descerAoFim();
         } catch (err) { mostrarNotificacao('Não consegui apagar: ' + err.message); }
@@ -1610,7 +1642,7 @@ function criarChat({ container, input, aoSemAcesso }) {
 
     function abrir(novaCfg) {
         fechar();
-        cfg = novaCfg; ativo = true; carregou = false; msgs = []; temMais = false; ciclos = 0; ultimaServidor = 0;
+        cfg = novaCfg; ativo = true; carregou = false; enviando = false; carregandoAntigas = false; msgs = []; temMais = false; ciclos = 0; ultimaServidor = 0;
         token++;
         input.value = ''; limparAnexo();
         container.innerHTML = '<div class="rotulo-sistema">Carregando mensagens...</div>';
@@ -5490,9 +5522,39 @@ const lerFlag = (chave) => { try { return localStorage.getItem(chave) === '1'; }
 const gravarFlag = (chave, v) => { try { localStorage.setItem(chave, v ? '1' : '0'); } catch (e) { /* vale só até fechar o app */ } };
 let perfilPrivado = lerFlag(CHAVE_PERFIL_PRIVADO);
 let registrarJogos = lerFlag(CHAVE_REGISTRAR_JOGOS);
-document.getElementById('check-perfil-privado').checked = perfilPrivado;
 document.getElementById('check-registrar-jogos').checked = registrarJogos;
-document.getElementById('check-perfil-privado').addEventListener('change', (e) => { perfilPrivado = e.target.checked; gravarFlag(CHAVE_PERFIL_PRIVADO, perfilPrivado); fazerPing(); });
+// Perfil privado: a escolha fica na CONTA e vale para todos os aparelhos. Servidor até a 3.17.1 não guarda (404): aí
+// continua como era, com a marcação deste aparelho indo em cada aviso de presença.
+let privacidadeNaConta = false;
+let vezesPrivacidade = 0; // a pessoa mexeu enquanto o servidor respondia: vale o clique, não a resposta
+function mostrarPerfilPrivado(sim) {
+    perfilPrivado = sim; gravarFlag(CHAVE_PERFIL_PRIVADO, sim);
+    document.getElementById('check-perfil-privado').checked = sim;
+}
+mostrarPerfilPrivado(perfilPrivado);
+async function carregarPrivacidade() {
+    if (!contaAtual) return;
+    const vez = vezesPrivacidade;
+    try {
+        let d = await api('GET', '/conta/privacidade');
+        // Primeira vez: leva para a conta a marcação que estava só neste aparelho.
+        if (!d.naConta && perfilPrivado && vez === vezesPrivacidade) d = await api('POST', '/conta/privacidade', { perfilPrivado: true });
+        if (vez !== vezesPrivacidade || typeof d.perfilPrivado !== 'boolean') return;
+        privacidadeNaConta = true;
+        document.getElementById('dica-perfil-privado').textContent = 'Só você vê o seu tempo em chamada, conquistas e resumo. Vale para todos os seus aparelhos.'; // com o servidor antigo ainda é por aparelho
+        mostrarPerfilPrivado(d.perfilPrivado);
+    } catch (e) { /* servidor antigo ou sem internet: fica a marcação deste aparelho */ }
+}
+document.getElementById('check-perfil-privado').addEventListener('change', async (e) => {
+    const sim = e.target.checked; const vez = ++vezesPrivacidade;
+    mostrarPerfilPrivado(sim);
+    try { await api('POST', '/conta/privacidade', { perfilPrivado: sim }); privacidadeNaConta = true; carregarConquistasMembros(); }
+    catch (err) {
+        if (err.status === 404 || !contaAtual) return fazerPing(); // servidor antigo: vai no aviso de presença
+        if (vez !== vezesPrivacidade) return;
+        mostrarPerfilPrivado(!sim); mostrarNotificacao('Não consegui mudar: ' + err.message);
+    }
+});
 document.getElementById('check-registrar-jogos').addEventListener('change', (e) => { registrarJogos = e.target.checked; gravarFlag(CHAVE_REGISTRAR_JOGOS, registrarJogos); });
 
 // O que vai junto com o aviso de presença (o servidor só confere se faz sentido).
@@ -5501,7 +5563,7 @@ function dadosDePerfilParaPing() {
     let jogo;
     if (tela && registrarJogos && fonteTransmitida && !/^screen:/.test(fonteTransmitida.id)) jogo = limparTituloJanela(fonteTransmitida.nome) || undefined;
     // "mudo" e "cinema" só servem para as medalhas (o servidor não tem como saber sozinho).
-    return { transmitindo: tela, jogo, perfilPrivado, mudo: vozConectada() ? !microfoneAtivo : undefined, cinema: Boolean(cinema) && vozConectada() ? true : undefined };
+    return { transmitindo: tela, jogo, perfilPrivado: privacidadeNaConta ? undefined : perfilPrivado, mudo: vozConectada() ? !microfoneAtivo : undefined, cinema: Boolean(cinema) && vozConectada() ? true : undefined };
 }
 
 function elemento(tag, classe, conteudo) {
@@ -7772,6 +7834,55 @@ document.addEventListener('drop', (e) => {
     confirmarEnvioArrastado(lista);
 });
 
+// ---------- Natal e Ano Novo ----------
+// Um recado (modulos/fimdeano.js) para quem abrir o app nesses dias, uma vez em cada data. Vale também para quem deixa o app
+// na bandeja e volta para ele. Espera a pessoa estar com o app na frente, fora de call, sem outra janela aberta e sem nada escrito.
+const CHAVE_RECADO_VISTO = 'estrivisor_recado_visto';
+let recadoPendente = false; let relogioRecado = null; let tirarRecado = null; let saiuDoAppEm = 0;
+function recadoDeHoje() {
+    const f = window.FimDeAno.dataDe(new Date());
+    let vistos = []; try { vistos = JSON.parse(localStorage.getItem(CHAVE_RECADO_VISTO) || '[]'); } catch (e) {}
+    return f && !(Array.isArray(vistos) && vistos.includes(f.id)) ? f : null;
+}
+function procurarRecado() {
+    if (tirarRecado || !recadoDeHoje()) return;
+    recadoPendente = true;
+    if (!relogioRecado) relogioRecado = setInterval(tentarRecado, 1000);
+}
+function pararDeProcurarRecado() { recadoPendente = false; clearInterval(relogioRecado); relogioRecado = null; }
+function tentarRecado() {
+    const f = recadoDeHoje(); // confere de novo: pode ter passado da meia-noite enquanto esperava
+    if (!f) return pararDeProcurarRecado();
+    if (aberturaNaTela || !identidadeUsuarioAtual || document.hidden || !(ehCelular() || document.hasFocus())) return;
+    if (roomVoz || conectandoVoz) return;
+    const outra = [...document.querySelectorAll('.tela-login, .tela-config, .janela-ligacao, .lightbox-imagem, .cinema-sala, .susto-no-app')].some((t) => getComputedStyle(t).display !== 'none');
+    const campo = document.activeElement;
+    if (outra || (campo && /^(INPUT|TEXTAREA)$/.test(campo.tagName) && campo.value)) return;
+    pararDeProcurarRecado();
+    mostrarRecado(f);
+}
+function mostrarRecado(f) {
+    const $ = (id) => document.getElementById(id);
+    tirarRecado = window.FimDeAno.montar({ cartao: $('fimdeano-cartao'), cena: $('cena-fimdeano'), titulo: $('fimdeano-titulo'), texto: $('fimdeano-texto') }, f, obterNomeUsuario());
+    $('tela-fimdeano').style.display = 'flex'; $('tela-fimdeano').focus({ preventScroll: true });
+    try { localStorage.setItem(CHAVE_RECADO_VISTO, JSON.stringify([f.id])); } catch (e) {}
+}
+function fecharRecado() {
+    if (!tirarRecado) return;
+    document.getElementById('tela-fimdeano').style.display = 'none';
+    tirarRecado(); tirarRecado = null; // sem o desenho, as animações param
+}
+document.getElementById('fimdeano-fechar').addEventListener('click', fecharRecado);
+document.getElementById('tela-fimdeano').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); fecharRecado(); }
+    else if (e.key === 'Tab') { e.preventDefault(); document.getElementById('fimdeano-fechar').focus(); } // só tem um botão: o foco não sai daqui
+});
+const saiuDoApp = () => { saiuDoAppEm = Date.now(); };
+const voltouAoApp = () => { if (saiuDoAppEm && Date.now() - saiuDoAppEm > 60000) procurarRecado(); saiuDoAppEm = 0; };
+window.addEventListener('blur', saiuDoApp); window.addEventListener('focus', voltouAoApp);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saiuDoApp(); else voltouAoApp(); });
+procurarRecado();
+
 // ---------- O que há de novo ----------
 // Aparece uma vez depois de cada atualização. Os textos ficam em novidades.js (só texto, sempre via textContent).
 const CHAVE_NOVIDADE_VISTA = 'estrivisor_novidade_vista';
@@ -7833,7 +7944,7 @@ document.getElementById('cfg-ver-novidades').addEventListener('click', () => {
     let tentativas = 0;
     const espera = setInterval(() => {
         const telaAberta = Array.from(document.querySelectorAll('.tela-login')).some((t) => t.id !== 'tela-novidades' && getComputedStyle(t).display !== 'none');
-        if (aberturaNaTela) return; // ainda conectando
+        if (aberturaNaTela || recadoPendente) return; // ainda conectando, ou o recado de Natal/Ano Novo vem primeiro
         if (++tentativas > 120) return clearInterval(espera); // desiste depois de ~4 min
         if (telaAberta || (!servidorAtual.id && tentativas < 10)) return; // quem não tem servidor espera ~20 s e vê assim mesmo
         clearInterval(espera);
@@ -8669,7 +8780,7 @@ function irParaSecaoConfig(nome) {
     document.querySelectorAll('.cfg-item').forEach((b) => b.classList.toggle('ativo', b.dataset.cfg === nome));
     document.querySelectorAll('.cfg-painel').forEach((p) => p.classList.toggle('ativo', p.id === 'cfg-painel-' + nome));
     if (nome === 'voz') preencherDispositivosAudio();
-    if (nome === 'privacidade') carregarOpcaoSustos();
+    if (nome === 'privacidade') { carregarOpcaoSustos(); carregarPrivacidade(); }
     if (nome === 'acesso') { irParaAbaAdmin('resumo'); carregarAcesso(false); }
     if (!['voz', 'efeitos', 'efeito'].includes(nome) && microfoneTesteAtivo) pararTesteMicrofone();
     if (nome !== 'efeito' && efeitoEmEdicao) sairDoEditorEfeito();
@@ -9114,6 +9225,7 @@ function iniciarAmigos() {
     carregarAmigos();
     iniciarAcesso();
     iniciarAvisosDaConta();
+    carregarPrivacidade();
     temporizadorAmigos = setInterval(carregarAmigos, 10000);
 }
 function pararAmigos() {
@@ -9245,7 +9357,7 @@ const ROTULOS_ACAO = {
     'denuncia-suspender': 'suspendeu (denúncia)', 'denuncia-banir': 'baniu (denúncia)',
     'gerar-chaves': 'gerou chaves de qualidade', 'ativar-chave': 'ativou uma chave de qualidade', 'apagar-chave': 'apagou uma chave não usada',
     'revogar-qualidade': 'revogou a qualidade de',
-    'liberar-por-id': 'liberou pelo ID', 'encerrar-sessoes': 'encerrou as sessões de', advertir: 'advertiu',
+    'liberar-por-id': 'liberou pelo ID', 'encerrar-sessoes': 'encerrou as sessões de', advertir: 'advertiu', 'qualidade-acima': 'notou qualidade acima do permitido de',
     'aviso-geral': 'publicou um aviso geral', 'tirar-aviso-geral': 'tirou o aviso geral', 'tirar-da-chamada': 'tirou da chamada',
     'expulsar-do-servidor': 'expulsou de um servidor', 'liberar-volta-ao-servidor': 'liberou a volta a um servidor de', 'trocar-dono-do-servidor': 'passou um servidor para',
     'compactar-imagens': 'compactou imagens', 'mudar-configuracao': 'mudou uma configuração', 'ligar-recurso': 'ligou um recurso', 'desligar-recurso': 'desligou um recurso',
@@ -9299,7 +9411,11 @@ async function carregarAcesso(avisar) {
         }
         acessoPedidosVistos = ids;
         const focado = document.activeElement;
-        const digitando = Boolean(focado && /^(INPUT|TEXTAREA|SELECT)$/.test(focado.tagName) && document.getElementById('adm-conteudo').contains(focado)) || ['aovivo', 'avisos', 'espaco', 'sistema'].includes(abaAdmin); // não rouba o foco de quem está digitando
+        const conteudo = document.getElementById('adm-conteudo');
+        // Não rouba o foco de quem está digitando, nem apaga o que já foi escrito ou arrumado e ainda não foi salvo.
+        const digitando = Boolean(focado && /^(INPUT|TEXTAREA|SELECT)$/.test(focado.tagName) && conteudo.contains(focado))
+            || [...conteudo.querySelectorAll('input[type=text]:not(.adm-busca), textarea')].some((c) => c.value.trim() !== '')
+            || ['aovivo', 'avisos', 'espaco', 'sistema', 'pioneiros'].includes(abaAdmin);
         if (!digitando && modalConfig().style.display === 'flex' && document.getElementById('cfg-painel-acesso').classList.contains('ativo')) desenharAbaAdmin(d);
     } catch (err) {
         if (err.status === 403) { acessoAdmin = false; pararAcesso(); }
@@ -10026,8 +10142,9 @@ function cartaoDenuncia(x) {
 }
 
 async function agirAdmin(metodo, caminho, corpo) {
-    try { await api(metodo, caminho, corpo); await carregarAcesso(false); desenharAbaAdmin(); }
-    catch (err) { mostrarNotificacao('Não foi possível concluir: ' + err.message); }
+    try { await api(metodo, caminho, corpo); } catch (err) { mostrarNotificacao('Não foi possível concluir: ' + err.message); return false; }
+    await carregarAcesso(false); desenharAbaAdmin();
+    return true;
 }
 
 async function punirPessoa(p, tipo, denunciaId) {
@@ -10058,8 +10175,7 @@ async function apagarServidorAdmin(s) {
     const c = await pedirTexto({ titulo: `Apagar o servidor "${s.nome}"?`, dica: 'Remove canais, membros e todas as conversas dele. Não tem volta.\n\nPara confirmar, digite o nome do servidor.', max: 60, rotuloOk: 'Apagar para sempre' });
     if (!c) return false;
     if (semAcento(c.texto.trim()) !== semAcento(s.nome.trim())) { mostrarNotificacao('O nome não confere. Nada foi apagado.'); return false; }
-    await agirAdmin('DELETE', '/admin/servidores/' + encodeURIComponent(s.id));
-    return true;
+    return agirAdmin('DELETE', '/admin/servidores/' + encodeURIComponent(s.id)); // com erro, a janela continua aberta
 }
 
 function iniciarAcesso() {

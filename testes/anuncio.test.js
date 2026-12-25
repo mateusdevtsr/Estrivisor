@@ -18,7 +18,7 @@ test('anúncio no Discord: cabe nos limites, não marca ninguém e tem os links'
 test('anúncio no Discord: escolhe a versão, o histórico em ordem e recusa versão sem novidades', () => {
   assert.strictEqual(escolher([], NOVIDADES[0].versao)[0].n.versao, NOVIDADES[0].versao);
   const todas = escolher(['--todas'], '0.0.0').map((x) => x.n.versao);
-  assert.strictEqual(todas[todas.length - 1], NOVIDADES[0].versao, 'a mais nova por último');
+  assert.strictEqual(todas[todas.length - 1], NOVIDADES.find((n) => !n.semDiscord).versao, 'a mais nova por último');
   assert.throws(() => escolher(['9.9.9'], '0.0.0'), /não tem/);
 });
 

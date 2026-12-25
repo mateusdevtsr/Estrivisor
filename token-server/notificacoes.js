@@ -10,6 +10,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const TOKEN = /^[A-Za-z0-9_:.\-]{20,4096}$/;
@@ -39,15 +40,14 @@ function mencionou(texto, nome) {
 // (a pessoa tem acesso e a sessão de login daquele celular ainda vale). Sem isso, quem foi banido,
 // teve as sessões encerradas ou saiu da conta sem internet continuaria recebendo o texto das mensagens.
 function criarNotificacoes({ arquivo = null, log = console, agora = () => Date.now(), enviador = null, podeReceber = null } = {}) {
-  let dados = { aparelhos: {} }; // usuario -> [{ token, dm, mencoes, canais, visto, sessao }]
-  if (arquivo) {
-    for (const f of [arquivo, arquivo + '.bak']) {
-      try {
-        const l = JSON.parse(fs.readFileSync(f, 'utf8'));
-        if (l && typeof l.aparelhos === 'object') { dados = { aparelhos: l.aparelhos }; break; }
-      } catch (e) { /* tenta a cópia */ }
-    }
+  function tentarLer(caminho) {
+    try {
+      const l = JSON.parse(fs.readFileSync(caminho, 'utf8'));
+      if (l && l.aparelhos && typeof l.aparelhos === 'object') return { aparelhos: l.aparelhos };
+    } catch (e) { /* tenta a cópia */ }
+    return null;
   }
+  const dados = lerComCopia(arquivo, tentarLer, log) || { aparelhos: {} }; // usuario -> [{ token, dm, mencoes, canais, visto, sessao }]
   function gravar() {
     if (!arquivo) return;
     try {

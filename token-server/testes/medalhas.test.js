@@ -197,7 +197,7 @@ test('medalha e cor do nome: só o que a pessoa tem', () => {
 });
 
 // Servidor de verdade, com pessoas de mentira: confere as rotas de ponta a ponta.
-test('servidor: presença, medalhas, emotes, avisos no chat e pioneiros', { timeout: 60000 }, async (t) => {
+test('servidor: presença, medalhas, emotes, avisos no chat e pioneiros', { timeout: 90000 }, async (t) => {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'srv-'));
   const porta = 20000 + Math.floor(Math.random() * 20000);
   const ids = { chefe: 'discord:1', ana: 'discord:2', bia: 'discord:3', caio: 'discord:4' };
@@ -212,7 +212,7 @@ test('servidor: presença, medalhas, emotes, avisos no chat e pioneiros', { time
     const r = await fetch(`http://127.0.0.1:${porta}${rota}`, { method: metodo, headers: { 'content-type': 'application/json', 'x-invite-key': 'convite-de-teste', authorization: 'Bearer ' + chave[quem] }, body: corpo ? JSON.stringify(corpo) : undefined });
     return { status: r.status, ...(await r.json().catch(() => ({}))) };
   };
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
+  for (let i = 0; i < 400; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } } // até 40 s: num PC frio o servidor demora a abrir
   const criado = await api('chefe', 'POST', '/servidores', { nome: 'Turma' });
   assert.strictEqual(criado.status < 300, true, JSON.stringify(criado) + saida);
   const sid = criado.servidor.id;
@@ -224,14 +224,15 @@ test('servidor: presença, medalhas, emotes, avisos no chat e pioneiros', { time
   const canal = `/servidores/${sid}/canais/${texto}/mensagens`;
   for (const q of ['ana', 'bia']) assert.strictEqual((await api(q, 'POST', `/servidores/${sid}/presenca`, { nome: q, canalVoz: voz })).status, 200); // juntas: Telepatia
   const p = await api('ana', 'POST', `/servidores/${sid}/presenca`, { nome: 'ana', canalVoz: voz });
-  assert.deepStrictEqual(p.medalhasNovas.map((m) => [m.id, m.titulo, Boolean(m.desc)]), [['s_telepatia', 'Telepatia', true]]);
-  await api('ana', 'POST', '/conta/medalhas/vistas', { quantas: 1 });
+  // (em datas como o Natal vem também a medalha do dia: o teste não pode depender de quando roda)
+  assert.deepStrictEqual(p.medalhasNovas.filter((m) => !m.temporada).map((m) => [m.id, m.titulo, Boolean(m.desc)]), [['s_telepatia', 'Telepatia', true]]);
+  await api('ana', 'POST', '/conta/medalhas/vistas', { quantas: p.medalhasNovas.length });
   assert.strictEqual((await api('ana', 'POST', `/servidores/${sid}/presenca`, { nome: 'ana', canalVoz: voz })).medalhasNovas, undefined);
   const msgs = (await api('caio', 'GET', canal)).mensagens;
   assert.ok(msgs.some((m) => m.usuario === 'estrivisor' && m.medalha.id === 's_telepatia' && !/segundos/.test(m.texto)), JSON.stringify(msgs));
 
   const lista = await api('caio', 'GET', `/servidores/${sid}/conquistas`);
-  assert.deepStrictEqual(lista.pessoas[ids.ana].slice(0, 2).map((m) => [m.id, m.nivel]), [['radialista', 3], ['s_telepatia', 0]]);
+  assert.deepStrictEqual(lista.pessoas[ids.ana].filter((m) => !m.temporada).slice(0, 2).map((m) => [m.id, m.nivel]), [['radialista', 3], ['s_telepatia', 0]]);
   assert.ok(lista.pessoas[ids.ana].every((m) => m.icone && m.titulo)); // o app antigo só usa esses dois
   assert.strictEqual(lista.quantos.radialista, 2);
   assert.deepStrictEqual(lista.cargos[ids.chefe], ['fundador']);
@@ -287,14 +288,14 @@ test('salas com o mesmo id em servidores diferentes não se misturam', () => {
   assert.deepStrictEqual([secretas('b'), secretas('c')], [['s_telepatia'], ['s_telepatia']]);
 });
 
-test('servidor: chamada conta só no servidor certo, e o celular aberto não tira o PC da sala', { timeout: 60000 }, async (t) => {
+test('servidor: chamada conta só no servidor certo, e o celular aberto não tira o PC da sala', { timeout: 90000 }, async (t) => {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'srv-')); const porta = 20000 + Math.floor(Math.random() * 20000);
   const s = criarSessoes({ arquivo: path.join(pasta, 'sessoes.json') }); const chave = {};
   for (const [n, id] of [['ana', 'discord:2'], ['celular', 'discord:2'], ['bia', 'discord:3']]) chave[n] = s.criar({ usuario: id, tipo: 'discord', perfil: { nome: n, avatar: null } }).chave;
   const proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { PATH: process.env.PATH, PORT: String(porta), LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's'.repeat(32), INVITE_KEY: 'convite-de-teste', LIVEKIT_URL: 'ws://127.0.0.1:9', DATA_FILE: path.join(pasta, 'servidores.json'), ACESSO_RESTRITO: '0', MEDALHAS_AQUECIMENTO_MS: '0' } });
   t.after(() => { proc.kill(); });
   const api = async (quem, metodo, rota, corpo) => { const r = await fetch(`http://127.0.0.1:${porta}${rota}`, { method: metodo, headers: { 'content-type': 'application/json', 'x-invite-key': 'convite-de-teste', authorization: 'Bearer ' + chave[quem] }, body: corpo ? JSON.stringify(corpo) : undefined }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
+  for (let i = 0; i < 400; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } } // até 40 s: num PC frio o servidor demora a abrir
   const a = (await api('ana', 'POST', '/servidores', { nome: 'A' })).servidor; const b = (await api('bia', 'POST', '/servidores', { nome: 'B' })).servidor;
   const conv = (await api('bia', 'POST', `/servidores/${b.id}/convites`)).convite.codigo; await api('ana', 'POST', '/convites/usar', { codigo: conv });
   const pres = (q, sid, canalVoz) => api(q, 'POST', `/servidores/${sid}/presenca`, { nome: q, canalVoz });

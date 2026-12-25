@@ -116,7 +116,7 @@ test('aviso de cargo: ao virar e ao deixar de ser moderador; some depois de vist
   assert.strictEqual(a.ehModerador(u), false);
 });
 
-test('resumo do painel: moderador não recebe versões nem funcionamento, e quem não é da equipe não entra', { timeout: 60000 }, async (t) => {
+test('resumo do painel: moderador não recebe versões nem funcionamento, e quem não é da equipe não entra', { timeout: 90000 }, async (t) => {
   const { spawn } = require('child_process'); const { criarSessoes } = require('../sessoes');
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'res-')); const porta = 20000 + Math.floor(Math.random() * 20000); const bk = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-'));
   fs.writeFileSync(path.join(bk, 'dados-2026-12-20.tar.gz'), 'x'); fs.writeFileSync(path.join(bk, 'status.txt'), 'data=2026-12-20 04:00:00\nlocal=ok\nvps=erro\n');
@@ -125,7 +125,7 @@ test('resumo do painel: moderador não recebe versões nem funcionamento, e quem
   const proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { PATH: process.env.PATH, PORT: String(porta), LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's'.repeat(32), INVITE_KEY: 'convite-de-teste', LIVEKIT_URL: 'ws://127.0.0.1:9', DATA_FILE: path.join(pasta, 'servidores.json'), ACESSO_RESTRITO: '0', ADMIN_DISCORD_IDS: '10000000000000001', BACKUP_DIR: bk } });
   t.after(() => { proc.kill(); });
   const api = async (q, metodo, rota, corpo, versao = '3.17.1') => { const r = await fetch(`http://127.0.0.1:${porta}${rota}`, { method: metodo, headers: { 'content-type': 'application/json', 'x-invite-key': 'convite-de-teste', 'x-app-versao': versao, authorization: 'Bearer ' + chave[q] }, body: corpo ? JSON.stringify(corpo) : undefined }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
-  for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
+  for (let i = 0; i < 400; i++) { try { if ((await fetch(`http://127.0.0.1:${porta}/saude`)).ok) break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } } // até 40 s: num PC frio o servidor demora a abrir
   const sv = (await api('ana', 'POST', '/servidores', { nome: 'A' }, '3.16.8')).servidor;
   await api('ana', 'POST', `/servidores/${sv.id}/presenca`, { nome: 'ana', canalVoz: 'geral-voz', transmitindo: true }, '3.16.8');
   assert.strictEqual((await api('ana', 'GET', '/admin/resumo', undefined, '3.16.8')).status, 403);

@@ -17,6 +17,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -56,11 +57,7 @@ function criarChaves({ arquivo = null, agora = () => Date.now(), log = console }
     } catch (e) { /* cai no return abaixo */ }
     return null;
   }
-  if (arquivo) {
-    const l = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (l) dados = l;
-    else if (fs.existsSync(arquivo)) log.error('[chaves] arquivo ilegível; começando vazio (o original foi mantido).');
-  }
+  dados = lerComCopia(arquivo, tentarLer, log) || dados;
   function gravar() {
     if (!arquivo) return;
     fs.mkdirSync(path.dirname(arquivo), { recursive: true });

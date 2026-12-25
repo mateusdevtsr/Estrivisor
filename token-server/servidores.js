@@ -10,6 +10,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const LIMITES = {
@@ -135,23 +136,7 @@ function criarRepositorio({ arquivo = null, agora = () => Date.now(), log = cons
     fs.renameSync(temporario, arquivo);
   }
 
-  function carregar() {
-    if (!arquivo || !fs.existsSync(arquivo)) return;
-    const lido = tentarLer(arquivo);
-    if (lido) { dados = lido; return; }
-
-    // Arquivo principal corrompido: separa ele e tenta a cópia anterior.
-    const destino = `${arquivo}.corrompido-${agora()}`;
-    fs.renameSync(arquivo, destino);
-    log.error(`[servidores] arquivo corrompido, guardado em ${destino}`);
-    const backup = fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null;
-    if (backup) {
-      dados = backup;
-      salvarArquivo();
-      log.warn('[servidores] dados recuperados da cópia (.bak).');
-    }
-  }
-  carregar();
+  dados = lerComCopia(arquivo, tentarLer, log) || dados;
 
   // Executa uma alteração; se qualquer coisa falhar (inclusive gravar no disco),
   // volta tudo ao estado anterior pra memória e arquivo nunca ficarem diferentes.

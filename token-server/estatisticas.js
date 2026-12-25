@@ -9,6 +9,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 
 const MAX_DT_S = 40;              // aviso mais distante que isso = "perdi a pessoa": não soma o buraco
 const MAX_DIAS = 800;
@@ -33,6 +34,7 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
   let sujo = false; let relogio = null;
   const anterior = new Map(); // "usuario|servidor" -> { t, voz, tela }
   const sessao = new Map();   // usuario -> segundos seguidos em chamada
+  const marcaram = new Map(); // usuario -> Map(aparelho -> quando avisou "perfil privado"), só para apps até a 3.17.1
 
   function tentarLer(caminho) {
     try {
@@ -41,11 +43,8 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
     } catch (e) { /* tenta a cópia */ }
     return null;
   }
-  if (arquivo && fs.existsSync(arquivo)) {
-    const lido = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (lido) { dados.pessoas = Object.assign(Object.create(null), lido.pessoas); }
-    else log.error('[estatisticas] arquivo ilegível; as estatísticas começam vazias.');
-  }
+  const lido = lerComCopia(arquivo, tentarLer, log);
+  if (lido) dados.pessoas = Object.assign(Object.create(null), lido.pessoas);
   function gravarAgora() {
     if (relogio) { clearTimeout(relogio); relogio = null; }
     if (!sujo || !arquivo) { sujo = false; return; }
@@ -56,7 +55,10 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
       if (fs.existsSync(arquivo)) fs.copyFileSync(arquivo, arquivo + '.bak');
       fs.renameSync(tmp, arquivo);
       sujo = false;
-    } catch (e) { log.error('[estatisticas] não consegui gravar:', e.message); }
+    } catch (e) {
+      log.error('[estatisticas] não consegui gravar (tento de novo em 30 s):', e.message);
+      if (!relogio) { relogio = setTimeout(gravarAgora, 30000); if (relogio.unref) relogio.unref(); }
+    }
   }
   function marcarSujo() {
     sujo = true;
@@ -87,14 +89,31 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
 
   // Aviso de presença. voz = está numa sala de voz deste servidor; tela = está transmitindo;
   // jogo = nome (só se a pessoa ligou "registrar jogos"); parceiros = quem mais está na mesma sala.
-  function aviso(usuario, servidorId, { voz = false, tela = false, jogo = '', parceiros = [], privado } = {}) {
+  // Perfil privado: a escolha é da CONTA (definirPrivado) e aí os avisos não mexem mais nela.
+  // Apps até a 3.17.1 guardavam a marcação em cada aparelho e mandavam em todo aviso: com o PC marcado e o celular não,
+  // o perfil abria e fechava sem parar. Para eles: "privado" vale na hora, e só volta a ser público quando o mesmo
+  // aparelho que marcou desmarca (e nenhum outro aberto está marcado).
+  function privadoPeloAviso(usuario, privado, aparelho) {
+    const p = seguro(dados.pessoas, usuario) ? dados.pessoas[usuario] : null;
+    if (p && p.privadoNaConta) return;
+    const quem = marcaram.get(usuario) || new Map(); const t = agora();
+    if (privado) {
+      quem.set(aparelho, t); marcaram.set(usuario, quem);
+      if (!p || !p.privado) { pessoa(usuario).privado = true; marcarSujo(); }
+      return;
+    }
+    if (!quem.delete(aparelho)) return;
+    for (const [outro, quando] of quem) if (t - quando > 10 * 60 * 1000) quem.delete(outro); // fechado há tempo, ou um login antigo deste mesmo aparelho
+    if (quem.size) return;
+    marcaram.delete(usuario);
+    if (p && p.privado) { p.privado = false; marcarSujo(); }
+  }
+  function aviso(usuario, servidorId, { voz = false, tela = false, jogo = '', parceiros = [], privado, aparelho = '' } = {}) {
     const t = agora();
     const chave = usuario + '|' + servidorId;
     const ant = anterior.get(chave);
     anterior.set(chave, { t, voz: !!voz, tela: !!(voz && tela) });
-    if (typeof privado === 'boolean' && (seguro(dados.pessoas, usuario) ? dados.pessoas[usuario].privado !== privado : privado)) {
-      pessoa(usuario).privado = privado; marcarSujo();
-    }
+    if (typeof privado === 'boolean') privadoPeloAviso(usuario, privado, aparelho);
     // Quem está em 2 servidores avisa os dois: só zera a sequência se saiu da chamada DESTE.
     if (!voz) { if (ant && ant.voz) sessao.delete(usuario); return; }
     if (!ant || !ant.voz) return; // primeiro aviso na sala: ainda não sabe quanto tempo passou
@@ -184,7 +203,9 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
     return r;
   }
 
-  const definirPrivado = (usuario, valor) => { pessoa(usuario).privado = !!valor; marcarSujo(); };
+  // A pessoa escolheu nas Configurações (3.17.2 em diante): vale para a conta toda, em qualquer aparelho.
+  const definirPrivado = (usuario, valor) => { const p = pessoa(usuario); p.privado = !!valor; p.privadoNaConta = true; marcaram.delete(usuario); marcarSujo(); };
+  const privacidade = (usuario) => { const p = seguro(dados.pessoas, usuario) ? dados.pessoas[usuario] : {}; return { perfilPrivado: !!p.privado, naConta: !!p.privadoNaConta }; };
   const ehPrivado = (usuario) => seguro(dados.pessoas, usuario) && !!dados.pessoas[usuario].privado;
 
   const exportarDe = (usuario) => (seguro(dados.pessoas, usuario) ? JSON.parse(JSON.stringify(dados.pessoas[usuario])) : null);
@@ -193,7 +214,7 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
     if (seguro(dados.pessoas, usuario)) { delete dados.pessoas[usuario]; mudou = true; }
     for (const p of Object.values(dados.pessoas)) if (seguro(p.parceiros, usuario)) { delete p.parceiros[usuario]; mudou = true; }
     for (const k of [...anterior.keys()]) if (k.startsWith(usuario + '|')) anterior.delete(k);
-    sessao.delete(usuario);
+    sessao.delete(usuario); marcaram.delete(usuario);
     if (mudou) marcarSujo();
   }
   // Limpa o que ficou parado na memória (pessoas que saíram sem avisar).
@@ -207,7 +228,7 @@ function criarEstatisticas({ arquivo = null, agora = () => Date.now(), log = con
   const lerPessoa = (u) => (seguro(dados.pessoas, u) ? dados.pessoas[u] : null);
   const todas = () => Object.entries(dados.pessoas);
 
-  return { pessoaDe: pessoa, lerPessoa, todas, marcarSujo, aviso, contarMensagem, contarReacao, resumoCompleto, resumoPeriodo, definirPrivado, ehPrivado, exportarDe, apagarDe, gravarAgora, diaDe };
+  return { pessoaDe: pessoa, lerPessoa, todas, marcarSujo, aviso, contarMensagem, contarReacao, resumoCompleto, resumoPeriodo, definirPrivado, privacidade, ehPrivado, exportarDe, apagarDe, gravarAgora, diaDe };
 }
 
 module.exports = { criarEstatisticas, limparJogo, diaDe, horaDe };

@@ -58,7 +58,7 @@ const { criarAmigos, ErroAmigos } = require('./amigos');
 const { criarAcesso } = require('./acesso');
 const { criarModeracao, ErroModeracao } = require('./moderacao');
 const { criarChaves, ErroChave } = require('./chaves');
-const { criarMetricas } = require('./metricas');
+const { criarMetricas, compararVersoes } = require('./metricas');
 const { criarDownloads } = require('./downloads');
 const { criarPainel } = require('./painel');
 const { criarPrevia } = require('./previa');
@@ -562,6 +562,7 @@ app.post('/token', rota(async (req, res, usuario, sessao) => {
   const precisaAprovacao = !movido && canal.tipo === 'voz' && canal.aprovacao && servidor.dono !== usuario && await donoEstaNaSala(sala, servidor.dono);
   if (!precisaAprovacao) {
     await exigirVagaNaSala(sala, usuario);
+    repo.verificarAcessoSala(sala, usuario); // pode ter sido expulso enquanto o LiveKit respondia
     const token = await criarToken(usuario, sala, nomeExibicao, avatarSeguro, sessao && sessao.perfil.nome);
     metricas.contar('entradasVoz');
     // A url vai junto: o app usa o LiveKit que o servidor indicar (assim dá pra trocar de VPS
@@ -612,6 +613,7 @@ app.post('/rooms/:sala/decidir', rota(async (req, res, usuario) => {
   const pedido = pendentes && pendentes.get(solicitacaoId);
   if (!pedido) throw new ErroRegra(404, 'Pedido não encontrado (pode ter expirado).');
   if (decisao === 'aprovado') {
+    if (!podeEstarNaSala(sala, pedido.usuario)) { pedido.status = 'negado'; throw new ErroRegra(409, 'Essa pessoa não está mais no servidor.'); }
     await exigirVagaNaSala(sala, pedido.usuario); // se encheu enquanto esperava, o dono recebe o aviso e o pedido continua pendente
     try {
       pedido.token = await criarToken(pedido.usuario, sala, pedido.nome, pedido.avatar, pedido.conta);
@@ -735,7 +737,11 @@ app.get('/conta/dados', rota((req, res, usuario, sessao) => {
     qualidadeDaTransmissao: (() => { const n = chaves.nivelDe(usuario, acesso.ehAdmin(usuario)); return { nivel: n.nome, ate: n.ate }; })(),
     acesso: acesso.dadosDe(usuario),
     estatisticasDeUso: metricas.dadosDe(usuario),
-    estatisticasDoPerfil: estatisticas.exportarDe(usuario),
+    estatisticasDoPerfil: (() => { // com quem você ficou em chamada vai pelo nome (antes ia o ID do Discord da pessoa)
+      const e = estatisticas.exportarDe(usuario); if (!e) return null;
+      const { parceiros, ...resto } = e;
+      return { ...resto, tempoEmChamadaCom: Object.entries(parceiros || {}).sort((a, b) => b[1] - a[1]).map(([u, s]) => ({ nome: nomeSemId(u), segundos: Math.round(s) })) };
+    })(),
     sonsQueEnvieiAoServidor: sonsDoServidor.exportarDe(usuario),
     denunciasQueEnviei: moderacao.denunciasDe(usuario),
     avisos: [
@@ -800,14 +806,44 @@ app.delete('/conta/dados', rota(async (req, res, usuario, sessao) => {
 // Servidores (cada pessoa pode ter 1; salas "sXXXXXXXXXX__canal")
 // ============================================================
 // Tira pessoas (ou todo mundo, se usuario for null) das salas de voz no LiveKit.
+// Todas ao mesmo tempo e com prazo: com o LiveKit travado, uma por uma podia segurar o pedido por muitos minutos.
 async function desconectar(salas, usuario) {
-  for (const sala of salas) {
-    try {
-      if (usuario) await roomService.removeParticipant(sala, usuario);
-      else await roomService.deleteRoom(sala);
-    } catch (e) { /* sala vazia ou pessoa não estava nela */ }
-  }
+  if (usuario) for (const sala of salas) saiuDaSala.set(`${sala}|${usuario}`, Date.now() + VIGIAR_SAIDA_MS);
+  await Promise.all(salas.map((sala) => comPrazo(usuario ? roomService.removeParticipant(sala, usuario) : roomService.deleteRoom(sala))
+    .catch(() => { /* sala vazia ou pessoa não estava nela */ })));
 }
+// Quem perdeu o direito (expulso, banido, amizade desfeita) ainda podia usar por alguns minutos a entrada que já
+// tinha recebido do LiveKit. Durante esse prazo, o servidor confere e tira de novo quem voltou sem poder.
+const VIGIAR_SAIDA_MS = 11 * 60 * 1000;
+const saiuDaSala = new Map(); // `${sala}|${usuario}` -> até quando vigiar
+function podeEstarNaSala(sala, usuario) {
+  if (acesso.situacao(usuario).estado !== 'ok') return false;
+  const alvo = interpretarSala(sala);
+  if (alvo) { const s = repo.servidorPorId(alvo.servidorId); return Boolean(s && s.membros.some((m) => m.usuario === usuario)); }
+  return [...chamadas._todas().values()].some((c) => c.sala === sala && c.estado === 'aceita' && (c.de === usuario || c.para === usuario));
+}
+let conferindoSaidas = false;
+async function conferirSaidas() {
+  if (conferindoSaidas || !saiuDaSala.size) return;
+  conferindoSaidas = true;
+  try {
+    const porSala = new Map();
+    for (const [k, ate] of saiuDaSala) {
+      const i = k.indexOf('|'); const sala = k.slice(0, i); const u = k.slice(i + 1);
+      if (ate < Date.now() || podeEstarNaSala(sala, u)) { saiuDaSala.delete(k); continue; } // passou o prazo, ou voltou a poder
+      if (!porSala.has(sala)) porSala.set(sala, []);
+      porSala.get(sala).push(u);
+    }
+    if (!porSala.size) return;
+    const abertas = await comPrazo(roomService.listRooms([...porSala.keys()]));
+    for (const r of abertas || []) {
+      const fora = porSala.get(r.name); if (!fora) continue;
+      const dentro = await comPrazo(roomService.listParticipants(r.name));
+      for (const p of dentro || []) if (fora.includes(p.identity) && !podeEstarNaSala(r.name, p.identity)) await comPrazo(roomService.removeParticipant(r.name, p.identity)).catch(() => {});
+    }
+  } catch (e) { /* LiveKit fora do ar: tenta na próxima */ } finally { conferindoSaidas = false; }
+}
+setInterval(conferirSaidas, 20000).unref();
 
 // Junta, em cada membro, o nome verdadeiro da conta ("conta"), pra o app mostrar ao lado do apelido quando forem diferentes.
 function comContas(servidor) {
@@ -1083,7 +1119,7 @@ app.post('/servidores/:id/presenca', rota((req, res, usuario, sessao) => {
     });
     estatisticas.aviso(usuario, servidor.id, {
       voz: !!canalOk, tela: corpo.transmitindo === true, jogo: typeof corpo.jogo === 'string' ? corpo.jogo : '', parceiros,
-      privado: typeof corpo.perfilPrivado === 'boolean' ? corpo.perfilPrivado : undefined,
+      privado: typeof corpo.perfilPrivado === 'boolean' ? corpo.perfilPrivado : undefined, aparelho,
     });
   }
   responderPresenca(res, servidor, usuario);
@@ -1236,6 +1272,10 @@ app.post('/servidores/:id/canais/:canalId/mensagens', rota((req, res, usuario, s
 
 // ---- Imagens, GIFs e prints no chat (veja imagensservidor.js) ----
 const enviosDeImagem = new Map(); // usuario -> [horários]
+// Limite por pessoa por dia: sem ele, uma pessoa sozinha enchia o espaço das imagens de todo mundo.
+const IMAGENS_DIA_MB = Number(process.env.IMAGENS_DIA_MB) > 0 ? Number(process.env.IMAGENS_DIA_MB) : 200;
+const imagensNoDia = new Map(); // usuario -> { dia, bytes }
+setInterval(() => { const h = diaDe(Date.now()); for (const [u, x] of imagensNoDia) if (x.dia !== h) imagensNoDia.delete(u); }, 3600000).unref();
 const medida = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n <= 20000 ? n : undefined; };
 function enviarComImagem(chave, usuario, sessao, req) {
   if (!adminExtra.recursoLigado('imagens')) throw new ErroRegra(503, 'O envio de imagens está desligado no momento pelo administrador.');
@@ -1245,7 +1285,13 @@ function enviarComImagem(chave, usuario, sessao, req) {
   exigirRitmo(usuario);
   const corpo = req.body || {};
   exigirEmote(usuario, corpo.texto, 3);
+  const hoje = diaDe(t);
+  const usado = imagensNoDia.get(usuario);
+  const jaUsou = usado && usado.dia === hoje ? usado.bytes : 0;
+  const tamanho = [corpo.dados, corpo.compacta].reduce((n, x) => n + (typeof x === 'string' ? Math.floor(x.length * 3 / 4) : 0), 0);
+  if (jaUsou + tamanho > IMAGENS_DIA_MB * 1048576) throw new ErroRegra(429, `Você já enviou ${IMAGENS_DIA_MB} MB de imagens hoje. Amanhã libera de novo.`);
   const img = imagensDoChat.guardar(chave, corpo.dados, corpo.compacta);
+  imagensNoDia.set(usuario, { dia: hoje, bytes: jaUsou + tamanho });
   recentes.push(t); enviosDeImagem.set(usuario, recentes);
   let msg;
   try {
@@ -1345,6 +1391,8 @@ function nomeEAvatar(id) {
   for (const x of repo.servidoresDe(id)) { const m = x.membros.find((q) => q.usuario === id); if (m) return { nome: m.nome, avatar }; }
   const p = amigos.pessoa(id); return { nome: p.nome, avatar };
 }
+// Só o nome; quem ainda não tem nome conhecido vira "Alguém" (o cadastro devolve o ID do Discord nesse caso).
+const nomeSemId = (id) => { const n = String(nomeEAvatar(id).nome || ''); return !n || n === id || /^discord:\d+$/.test(n) ? 'Alguém' : n; };
 app.get('/perfil/:id', rota((req, res, usuario) => {
   const id = idPessoa(req.params.id);
   const meu = id === usuario;
@@ -1355,7 +1403,9 @@ app.get('/perfil/:id', rota((req, res, usuario) => {
   const resumo = estatisticas.resumoCompleto(id);
   const x = medalhas.direitos(id);
   const quem = nomeEAvatar(id);
-  const parceiros = resumo.topParceiros.map((p) => ({ nome: nomeEAvatar(p.usuario).nome, s: p.s }));
+  // No perfil de outra pessoa, só aparece quem você também poderia ver (não quem deixou o perfil privado, nem um desconhecido).
+  const podeVer = (u) => meu || u === usuario || (!estatisticas.ehPrivado(u) && (compartilhamServidor(usuario, u) || amigos.saoAmigos(usuario, u)));
+  const parceiros = resumo.topParceiros.filter((p) => podeVer(p.usuario)).map((p) => ({ nome: nomeSemId(p.usuario), s: p.s }));
   res.json({
     perfil: { usuario: id, nome: quem.nome, avatar: quem.avatar, desde: resumo.desde, meu, privado: meu ? resumo.privado : false },
     numeros: { voz: resumo.voz, tela: resumo.tela, msgs: resumo.msgs, reacoes: resumo.reacoes, maiorSessao: resumo.maiorSessao, diasAtivos: resumo.diasAtivos, sequenciaAtual: resumo.sequenciaAtual, maiorSequencia: resumo.maiorSequencia },
@@ -1374,7 +1424,7 @@ app.get('/perfil/:id/resumo', rota((req, res, usuario) => {
   const r = estatisticas.resumoPeriodo(usuario, String(req.query.periodo || ''));
   if (!r) throw new ErroRegra(400, 'Período inválido.');
   const total = estatisticas.resumoCompleto(usuario);
-  r.topParceiros = total.topParceiros.map((p) => ({ nome: nomeEAvatar(p.usuario).nome, s: p.s }));
+  r.topParceiros = total.topParceiros.map((p) => ({ nome: nomeSemId(p.usuario), s: p.s }));
   res.json({ resumo: r });
 }));
 
@@ -1560,7 +1610,7 @@ app.delete('/amigos/:outro', rota(async (req, res, usuario, sessao) => {
   // Deixaram de ser amigos: a ligação entre as duas (tocando ou em andamento) acaba na hora.
   const salas = chamadas.encerrarDe(usuario, outro);
   res.json({ ok: true });
-  for (const sala of salas) for (const u of [usuario, outro]) roomService.removeParticipant(sala, u).catch(() => {});
+  for (const u of [usuario, outro]) desconectar(salas, u);
 }));
 
 // ---- Ligações entre amigos ("📞 Ligar") ----
@@ -1607,7 +1657,10 @@ app.get('/chamadas', rota((req, res, usuario, sessao) => {
   // ...e se alguém da equipe (ou o dono do servidor) mandou a pessoa pra outro canal de voz.
   let mover = null;
   const m = movimentos.get(usuario);
-  if (m) { movimentos.delete(usuario); if (Date.now() - m.ts <= VALIDADE_MOVIMENTO_MS) mover = { servidorId: m.servidorId, canalId: m.canalId, por: m.por }; }
+  // Só o aparelho que está na chamada recebe (com PC e celular abertos, o outro pegava o aviso e ninguém trocava de canal).
+  const naSala = m && (presenca.get(m.servidorId) || new Map()).get(usuario);
+  const outroAparelho = naSala && naSala.canalVoz && naSala.aparelho && naSala.aparelho !== sessao.hash;
+  if (m && !outroAparelho) { movimentos.delete(usuario); if (Date.now() - m.ts <= VALIDADE_MOVIMENTO_MS) mover = { servidorId: m.servidorId, canalId: m.canalId, por: m.por }; }
   res.json({ recebendo, minhas: s.minhas, susto: sustos.pendenteDe(usuario), mover });
 }));
 
@@ -1728,6 +1781,21 @@ app.post('/conta/sustos', rota((req, res, usuario, sessao) => {
   if (typeof receber !== 'boolean') throw new ErroRegra(400, 'Valor inválido.');
   sustos.definirReceber(usuario, receber);
   res.json({ receber: sustos.recebe(usuario) });
+}));
+
+// Perfil privado: a escolha fica na conta e vale para todos os aparelhos. "naConta" = a pessoa já escolheu por aqui
+// (enquanto não, o app novo traz para a conta a marcação que estava guardada só no aparelho).
+app.get('/conta/privacidade', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  res.json(estatisticas.privacidade(usuario));
+}));
+app.post('/conta/privacidade', rota((req, res, usuario, sessao) => {
+  exigirSessao(sessao);
+  const { perfilPrivado } = req.body || {};
+  if (typeof perfilPrivado !== 'boolean') throw new ErroRegra(400, 'Valor inválido.');
+  estatisticas.definirPrivado(usuario, perfilPrivado);
+  for (const s of repo.servidoresDe(usuario)) cacheConquistas.delete(s.id); // as medalhas somem (ou voltam) na hora
+  res.json(estatisticas.privacidade(usuario));
 }));
 
 // Atender, entrar (quem ligou, depois que atenderam), recusar e desligar.
@@ -1924,6 +1992,11 @@ app.get('/admin/acesso', rota((req, res, usuario) => {
 
 // Resumo do painel do app: o que precisa de atenção, quem está usando agora e se está tudo funcionando.
 // O moderador recebe só pedidos, denúncias e números; versões e funcionamento são do administrador.
+// A versão mais nova já lançada (null se o GitHub não respondeu ainda ou se a consulta está desligada).
+function versaoPublicada() {
+  const v = downloads.obter().versoes.find((x) => !x.preRelease && /^\d+\.\d+\.\d+$/.test(x.versao));
+  return v ? v.versao : null;
+}
 app.get('/admin/resumo', rota((req, res, usuario) => {
   exigirEquipe(usuario);
   const limite = Date.now() - TTL_PRESENCA_MS;
@@ -1936,7 +2009,9 @@ app.get('/admin/resumo', rota((req, res, usuario) => {
   if (acesso.ehAdmin(usuario)) {
     const v = metricas.versoesPorPessoa(30);
     const comAcesso = v.pessoas.filter((p) => acesso.situacao(p.usuario).estado === 'ok');
-    saida.versoes = { nova: v.nova, total: comAcesso.length, atrasados: comAcesso.filter((p) => p.versao !== v.nova).map((p) => ({ usuario: p.usuario, nome: nomeConhecido(p.usuario) || p.usuario, versao: p.versao })) };
+    // A versão "nova" é a publicada no GitHub: quando você abria uma versão ainda não lançada, todo mundo virava atrasado.
+    const nova = versaoPublicada() || v.nova;
+    saida.versoes = { nova, total: comAcesso.length, atrasados: comAcesso.filter((p) => compararVersoes(p.versao, nova) < 0).map((p) => ({ usuario: p.usuario, nome: nomeConhecido(p.usuario) || p.usuario, versao: p.versao })) };
     const foto = metricas.amostrasRecentes(1).pop();
     saida.funcionamento = { ...rotasDoPainel.situacao(), voz: foto ? { ok: foto.livekitOk === true || foto.livekitOk === 1, latencia: foto.latencia, ts: foto.ts } : null };
   }
@@ -2303,13 +2378,19 @@ function situacaoDoSistema() {
   };
 }
 app.get('/admin/sistema', rota((req, res, usuario) => { exigirAdmin(usuario); res.json(situacaoDoSistema()); }));
-app.post('/admin/sistema/config', rota((req, res, usuario) => {
+app.post('/admin/sistema/config', rota(async (req, res, usuario) => {
   exigirAdmin(usuario);
   // Trava contra se trancar pra fora: a versão mínima não pode ser mais nova que o app de quem está mudando
   // (essa checagem vale antes do login, então nem o administrador conseguiria voltar pra desfazer).
   const pedida = (req.body || {}).versaoMinima;
   if (typeof pedida === 'string' && pedida.trim() && versaoAntiga(req.get('x-app-versao'), pedida.trim())) {
     throw new ErroRegra(400, `O seu próprio app está numa versão mais antiga que ${pedida.trim()}: você ficaria trancado pra fora. Atualize o seu app antes.`);
+  }
+  // Nem mais nova que a última lançada: ninguém teria para o que atualizar. (Acabou de lançar? Pergunta ao GitHub de novo.)
+  const naoLancada = () => { const nova = versaoPublicada(); return nova && compararVersoes(pedida.trim(), nova) > 0 ? nova : null; };
+  if (typeof pedida === 'string' && /^\d+\.\d+\.\d+$/.test(pedida.trim()) && naoLancada()) {
+    const consulta = await downloads.atualizar(); const nova = naoLancada();
+    if (consulta.ok && nova) throw new ErroRegra(400, `A versão ${pedida.trim()} ainda não foi lançada (a mais nova é a ${nova}): todo mundo ficaria sem conseguir entrar.`);
   }
   const antes = adminExtra.config();
   const depois = adminExtra.definirConfig(req.body || {});
@@ -2453,6 +2534,23 @@ app.use('/painel', rotasDoPainel);
 
 // Uma foto por minuto pro painel: quem está com o app aberto, quantos estão em chamada e
 // quantos estão transmitindo a tela (perguntando ao LiveKit). Também mede se o LiveKit responde.
+// O app já respeita o limite de qualidade da conta; aqui o servidor confere, porque um app modificado não respeitaria.
+// O LiveKit informa o tamanho da imagem. Por enquanto só anota no Histórico (uma vez por dia por pessoa).
+// Com QUALIDADE_TRAVAR=1 no server.env, a transmissão acima do permitido também é parada.
+const QUALIDADE_TRAVAR = process.env.QUALIDADE_TRAVAR === '1';
+const acimaDoLimite = new Map(); // usuario -> { vezes, ultima, dia }
+async function conferirQualidade(sala, p) {
+  const usuario = String(p.identity || '');
+  const l = chaves.nivelDe(usuario, acesso.ehAdmin(usuario)).limites;
+  const faixa = (p.tracks || []).find((f) => faixaEhDe(f, FAIXA.TELA) && !f.muted && Number(f.width) * Number(f.height) > l.largura * l.altura * 1.15); // folga: telas de outro formato
+  const c = acimaDoLimite.get(usuario) || { vezes: 0, dia: '' };
+  if (!faixa) { if (c.dia === diaDe(Date.now())) c.vezes = 0; else acimaDoLimite.delete(usuario); return; } // guarda o dia: parar e voltar não anota de novo
+  c.vezes++; acimaDoLimite.set(usuario, c);
+  if (c.vezes < 2) return; // duas conferências seguidas: a primeira pode ser a tela ainda se ajustando
+  const hoje = diaDe(Date.now());
+  if (c.dia !== hoje) { c.dia = hoje; moderacao.registrar({ por: 'sistema', porNome: 'Estrivisor', acao: 'qualidade-acima', alvo: usuario, alvoNome: nomeConhecido(usuario), detalhe: `transmitindo em ${Number(faixa.width)}×${Number(faixa.height)}, o permitido é ${l.largura}×${l.altura}${QUALIDADE_TRAVAR ? ' (parada)' : ' (só anotado)'}` }); }
+  if (QUALIDADE_TRAVAR) await comPrazo(roomService.mutePublishedTrack(sala, usuario, faixa.sid, true)).catch(() => {});
+}
 let fotografando = false;
 async function fotografar() {
   if (fotografando) return; // a anterior ainda não terminou (LiveKit lento): pula esta
@@ -2472,6 +2570,7 @@ async function fotografar() {
         try {
           const participantes = await comPrazo(roomService.listParticipants(r.name));
           telas += participantes.filter((p) => (p.tracks || []).some((f) => faixaEhDe(f, FAIXA.TELA) && !f.muted)).length;
+          for (const p of participantes) await conferirQualidade(r.name, p);
         } catch (e) { /* a sala fechou no meio */ }
       }
     } catch (e) {
@@ -2498,7 +2597,7 @@ module.exports = {
   _trocarBuscaDiscord: (nova) => { buscarNoDiscord = nova; },
   notificacoes,
   _trocarEnviadorNotificacoes: (novo) => { enviadorFcm = novo; },
-  _fotografar: fotografar,
+  _fotografar: fotografar, _conferirSaidas: conferirSaidas, _estatisticas: estatisticas,
 };
 
 // Ao desligar (docker stop / reiniciar), grava na hora o que ainda estava esperando pra ir pro disco.

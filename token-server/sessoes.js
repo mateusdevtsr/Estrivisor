@@ -12,6 +12,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const VALIDADE_MS = 180 * 24 * 60 * 60 * 1000;   // 6 meses sem precisar entrar de novo
@@ -40,11 +41,7 @@ function criarSessoes({ arquivo = null, agora = () => Date.now(), log = console 
     fs.renameSync(temporario, arquivo);
   }
 
-  if (arquivo && fs.existsSync(arquivo)) {
-    const lido = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (lido) dados = lido;
-    else log.error('[sessoes] arquivo ilegível; todo mundo vai precisar entrar de novo.');
-  }
+  dados = lerComCopia(arquivo, tentarLer, log) || dados; // sem nenhum dos dois, todo mundo entra de novo
 
   function limparVencidas() {
     const t = agora();

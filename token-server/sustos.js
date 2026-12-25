@@ -9,6 +9,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 class ErroSusto extends Error {
@@ -46,22 +47,23 @@ function deBase64(texto, max, nome) {
   return b;
 }
 
-function criarSustos({ arquivo = null, agora = () => Date.now() } = {}) {
+function criarSustos({ arquivo = null, agora = () => Date.now(), log = console } = {}) {
   let desligados = new Set();
-  if (arquivo) {
-    try {
-      const d = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
-      if (d && Array.isArray(d.desligados)) desligados = new Set(d.desligados.filter((u) => typeof u === 'string' && ID_PESSOA.test(u)));
-    } catch (e) { /* primeira vez */ }
+  function tentarLer(caminho) {
+    try { const d = JSON.parse(fs.readFileSync(caminho, 'utf8')); if (d && Array.isArray(d.desligados)) return d; } catch (e) { /* tenta a cópia */ }
+    return null;
   }
+  const lido = lerComCopia(arquivo, tentarLer, log);
+  if (lido) desligados = new Set(lido.desligados.filter((u) => typeof u === 'string' && ID_PESSOA.test(u)));
   function gravar() {
     if (!arquivo) return;
     try {
       fs.mkdirSync(path.dirname(arquivo), { recursive: true });
       const tmp = arquivo + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({ desligados: [...desligados] }));
+      if (fs.existsSync(arquivo)) fs.copyFileSync(arquivo, arquivo + '.bak');
       fs.renameSync(tmp, arquivo);
-    } catch (e) { console.error('[sustos] não consegui gravar:', e.message); }
+    } catch (e) { log.error('[sustos] não consegui gravar:', e.message); }
   }
 
   const pendentes = new Map(); // para -> { id, de, deNome, imagem, tipoImagem, som, tipoSom, criadoEm }

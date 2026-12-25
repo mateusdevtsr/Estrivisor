@@ -44,7 +44,7 @@ function mensagemDaVersao(n, { maisNova = false } = {}) {
 function escolher(args, versaoPacote) {
   const ordem = [...NOVIDADES].sort((a, b) => compararVersoes(a.versao, b.versao)); // mais antiga primeiro
   const maisNova = ordem[ordem.length - 1];
-  if (args.includes('--todas')) return ordem.map((n) => ({ n, maisNova: n === maisNova }));
+  if (args.includes('--todas')) return ordem.filter((n) => !n.semDiscord).map((n) => ({ n, maisNova: n === maisNova }));
   const pedida = args.find((a) => /^\d+\.\d+\.\d+$/.test(a)) || versaoPacote;
   const n = NOVIDADES.find((x) => x.versao === pedida);
   if (!n) throw new Error(`A versão ${pedida} não tem "O que há de novo" escrito em novidades.js.`);
@@ -61,11 +61,15 @@ async function mandar(url, corpo, buscar = fetch) {
   throw new Error('O Discord pediu pra esperar demais (limite de mensagens).');
 }
 
+// Versão marcada com "semDiscord" não é anunciada quando sai. Escolher a versão na mão (Run workflow) manda mesmo assim.
+const ficaDeFora = (n, env) => !!n.semDiscord && !!env.TAG && !env.VERSAO_ESCOLHIDA && env.TODAS !== 'true';
+
 async function principal() {
   const args = process.argv.slice(2);
   const versaoPacote = require(path.join(__dirname, '..', 'package.json')).version;
   const lista = escolher(args, versaoPacote);
   if (args.includes('--mostrar')) { for (const { n, maisNova } of lista) console.log(JSON.stringify(mensagemDaVersao(n, { maisNova }), null, 2)); return; }
+  if (lista.length === 1 && ficaDeFora(lista[0].n, process.env)) { console.log(`A versão ${lista[0].n.versao} está marcada para não ir ao Discord.`); return; }
   const url = String(process.env.DISCORD_WEBHOOK_URL || '').trim();
   if (!/^https:\/\/(discord\.com|discordapp\.com|canary\.discord\.com|ptb\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(url)) {
     throw new Error('Falta o DISCORD_WEBHOOK_URL (o endereço do webhook do canal), ou ele está incompleto.');
@@ -78,4 +82,4 @@ async function principal() {
 }
 
 if (require.main === module) principal().catch((e) => { console.error('[anunciar] ' + e.message); process.exit(1); });
-module.exports = { mensagemDaVersao, escolher, mandar };
+module.exports = { mensagemDaVersao, escolher, mandar, ficaDeFora };

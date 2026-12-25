@@ -15,13 +15,14 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 
 const MAX_PEDIDOS = 100;
 
 function criarAcesso({ arquivo = null, restrito = true, admins = [], agora = () => Date.now(), log = console } = {}) {
   let dados = { versao: 1, autorizados: {}, pedidos: {}, aceites: {}, punicoes: {}, vistos: {} };
   let mtime = 0;
-  const arquivoExistia = Boolean(arquivo && fs.existsSync(arquivo));
+  const arquivoExistia = Boolean(arquivo && (fs.existsSync(arquivo) || fs.existsSync(arquivo + '.bak')));
   const listaAdmins = new Set(admins);
 
   function tentarLer(caminho) {
@@ -38,11 +39,13 @@ function criarAcesso({ arquivo = null, restrito = true, admins = [], agora = () 
   function ler() {
     if (!arquivo) return;
     let m = 0;
-    try { m = fs.statSync(arquivo).mtimeMs; } catch (e) { return; }
-    if (m === mtime) return;
-    const l = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (l) { dados = l; mtime = m; }
-    else log.error('[acesso] arquivo ilegível; mantendo a lista que já estava na memória.');
+    try { m = fs.statSync(arquivo).mtimeMs; } catch (e) { if (mtime) return; /* ligando agora: pode haver só a cópia */ }
+    if (m && m === mtime) return;
+    // Ligando agora, a cópia (.bak) serve. Com o servidor já rodando, a lista da memória é mais nova do que ela.
+    const l = mtime ? tentarLer(arquivo) : lerComCopia(arquivo, tentarLer, log);
+    if (l) dados = l;
+    else if (mtime) log.error('[acesso] arquivo ilegível; mantendo a lista que já estava na memória.');
+    try { mtime = fs.statSync(arquivo).mtimeMs; } catch (e) { /* primeira vez: ainda não existe */ }
   }
   function gravar() {
     if (!arquivo) return;

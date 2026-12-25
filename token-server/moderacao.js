@@ -10,6 +10,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 
 const MAX_DENUNCIAS = 500;
 const MAX_AUDITORIA = 1000;
@@ -20,13 +21,12 @@ class ErroModeracao extends Error {
   constructor(status, mensagem) { super(mensagem); this.status = status; }
 }
 
-function arquivoJson(arquivo, padrao) {
-  let dados = padrao();
+function arquivoJson(arquivo, padrao, log) {
   function tentar(c) {
-    try { const l = JSON.parse(fs.readFileSync(c, 'utf8')); if (l && typeof l === 'object') return l; } catch (e) { /* tenta o backup */ }
+    try { const l = JSON.parse(fs.readFileSync(c, 'utf8')); if (l && Array.isArray(l.itens)) return l; } catch (e) { /* tenta a cópia */ }
     return null;
   }
-  if (arquivo) dados = tentar(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentar(arquivo + '.bak') : null) || dados;
+  const dados = lerComCopia(arquivo, tentar, log) || padrao();
   function gravar() {
     if (!arquivo) return;
     fs.mkdirSync(path.dirname(arquivo), { recursive: true });
@@ -38,11 +38,9 @@ function arquivoJson(arquivo, padrao) {
   return { get dados() { return dados; }, gravar };
 }
 
-function criarModeracao({ arquivoDenuncias = null, arquivoAuditoria = null, agora = () => Date.now() } = {}) {
-  const den = arquivoJson(arquivoDenuncias, () => ({ versao: 1, seq: 0, itens: [] }));
-  const aud = arquivoJson(arquivoAuditoria, () => ({ versao: 1, itens: [] }));
-  if (!Array.isArray(den.dados.itens)) den.dados.itens = [];
-  if (!Array.isArray(aud.dados.itens)) aud.dados.itens = [];
+function criarModeracao({ arquivoDenuncias = null, arquivoAuditoria = null, agora = () => Date.now(), log = console } = {}) {
+  const den = arquivoJson(arquivoDenuncias, () => ({ versao: 1, seq: 0, itens: [] }), log);
+  const aud = arquivoJson(arquivoAuditoria, () => ({ versao: 1, itens: [] }), log);
 
   // ---- Denúncias ----
   function denunciar({ de, deNome, alvo, alvoNome, motivo, detalhe, origem, contexto }) {

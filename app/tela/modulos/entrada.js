@@ -37,27 +37,29 @@
     return s;
   }
   const ventoinha = (y) => `<g transform="translate(535 ${y})"><circle r="27" fill="#08090b" stroke="#26292e" stroke-width="2"/><circle r="24" fill="none" class="led" stroke-width="3"/><g class="helice">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<path transform="rotate(${i * 360 / 7})" d="M0-5C7-8 11-15 7-21-1-21-4-13 0-5z" fill="#2b2f35"/>`).join('')}</g><circle r="6" fill="#15171a"/></g>`;
-  function cenario(k) {
-    return `<svg class="setup" viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  // "x" troca partes do cenário (é como o recado de Natal e Ano Novo enfeita o mesmo setup; veja fimdeano.js):
+  // parede, gabinete (em cima dele), tela (atrás do texto do monitor) e quadro (pedaço do desenho que aparece).
+  function cenario(k, x = {}) {
+    return `<svg class="setup" viewBox="${x.quadro || '0 0 600 800'}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs><radialGradient id="ent-luz-${k}"><stop offset="0" stop-color="#ff4d4d" stop-opacity=".5"/><stop offset=".45" stop-color="#ff4d4d" stop-opacity=".15"/><stop offset="1" stop-color="#ff4d4d" stop-opacity="0"/></radialGradient>
       <linearGradient id="ent-mesa-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1315"/><stop offset=".35" stop-color="#110d0f"/><stop offset="1" stop-color="#0a090a"/></linearGradient>
       <linearGradient id="ent-reflexo-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4d4d" stop-opacity=".3"/><stop offset="1" stop-color="#ff4d4d" stop-opacity="0"/></linearGradient>
       <linearGradient id="ent-vidro-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
       <rect width="600" height="800" fill="#0c0a0c"/>
-      <g class="fundo"><circle class="luzes" cx="261" cy="330" r="400" fill="url(#ent-luz-${k})"/><g class="luzes aneis-led" fill="none"><circle cx="261" cy="330" r="236" stroke="#ff4d4d" stroke-opacity=".16" stroke-width="30"/><circle cx="261" cy="330" r="236" stroke="#ff5c5c" stroke-width="3.5"/><circle cx="261" cy="330" r="184" stroke="#ff4d4d" stroke-opacity=".5" stroke-width="2"/></g></g>
+      <g class="fundo">${x.parede || `<circle class="luzes" cx="261" cy="330" r="400" fill="url(#ent-luz-${k})"/><g class="luzes aneis-led" fill="none"><circle cx="261" cy="330" r="236" stroke="#ff4d4d" stroke-opacity=".16" stroke-width="30"/><circle cx="261" cy="330" r="236" stroke="#ff5c5c" stroke-width="3.5"/><circle cx="261" cy="330" r="184" stroke="#ff4d4d" stroke-opacity=".5" stroke-width="2"/></g>`}</g>
       <rect y="560" width="600" height="240" fill="url(#ent-mesa-${k})"/><rect y="560" width="600" height="1.5" fill="#3a2226"/><ellipse class="luzes" cx="261" cy="562" rx="270" ry="60" fill="url(#ent-reflexo-${k})" opacity=".5"/>
-      <g class="gabinete"><g transform="translate(-20 0)"><rect x="490" y="318" width="92" height="250" rx="7" fill="#0f1114" stroke="#2b2f35" stroke-width="1.5"/><rect x="497" y="326" width="76" height="220" rx="4" fill="#090a0c"/>${ventoinha(364)}${ventoinha(434)}${ventoinha(504)}<rect x="497" y="326" width="76" height="220" rx="4" fill="url(#ent-vidro-${k})"/><circle class="botao-pc" cx="535" cy="557" r="5.5"/><rect x="497" y="567" width="16" height="6" fill="#08090a"/><rect x="558" y="567" width="16" height="6" fill="#08090a"/></g></g>
+      <g class="gabinete"><g transform="translate(-20 0)">${x.gabinete || ''}<rect x="490" y="318" width="92" height="250" rx="7" fill="#0f1114" stroke="#2b2f35" stroke-width="1.5"/><rect x="497" y="326" width="76" height="220" rx="4" fill="#090a0c"/>${ventoinha(364)}${ventoinha(434)}${ventoinha(504)}<rect x="497" y="326" width="76" height="220" rx="4" fill="url(#ent-vidro-${k})"/><circle class="botao-pc" cx="535" cy="557" r="5.5"/><rect x="497" y="567" width="16" height="6" fill="#08090a"/><rect x="558" y="567" width="16" height="6" fill="#08090a"/></g></g>
       <g class="monitor"><path d="M239 500h44l8 62h-60z" fill="#15171b"/><path d="M185 562h152l8 9H177z" fill="#1c1f24"/><rect x="62" y="196" width="398" height="312" rx="9" fill="#08090b" stroke="#2b2f35" stroke-width="1.5"/><rect x="71" y="205" width="380" height="286" rx="3" class="vidro"/>
-        <g class="texto-tela"></g><path d="M71 205h190l-120 286H71z" fill="#fff" opacity=".018"/><text x="261" y="503.5" text-anchor="middle" class="marca-monitor">ESTRIVISOR</text></g>
+        ${x.tela || ''}<g class="texto-tela"></g><path d="M71 205h190l-120 286H71z" fill="#fff" opacity=".018"/><text x="261" y="503.5" text-anchor="middle" class="marca-monitor">ESTRIVISOR</text></g>
 
       <g class="teclado">${teclado()}</g><path d="M488 604c13 0 21 9 23 26l3 24c2 15-8 24-23 24s-25-9-25-24l1-24c1-17 8-26 21-26z" fill="#101215" stroke="#2b2f35" stroke-width="1.5"/><path d="M489 612v17" class="led" stroke-width="4" stroke-linecap="round"/>
       </svg>`.replace(/(\d\.\d)00\b/g, '$1');
   }
 
-  function montar(caixa) {
-    caixa.className = 'cenario'; caixa.setAttribute('aria-hidden', 'true'); caixa.innerHTML = cenario(caixa.id);
+  function montar(caixa, x = {}) {
+    caixa.className = 'cenario'; caixa.setAttribute('aria-hidden', 'true'); caixa.innerHTML = cenario(caixa.id, x);
     const lado = caixa.parentElement; const texto = caixa.querySelector('.texto-tela'); const parado = () => raiz.matchMedia && raiz.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let vez = 0; let dica = Math.floor(Math.random() * DICAS.length); let aoClicar = null;
+    let vez = 0; let dica = Math.floor(Math.random() * DICAS.length); const aoClicar = x.aoClicar || null;
     // "!" no começo = em destaque; ">" = linha com cursor; a primeira linha é o título.
     function linha(t, i) {
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'text'); el.setAttribute('x', 92); el.setAttribute('y', 242 + i * 28);
@@ -103,7 +105,7 @@
     arrumar(); boot();
     return { espera: (sim) => { esperando = sim; noBotao = false; login.forte(false); if (sim) login.mostrar(['NA FILA', '', 'você ........... pronto', 'host ........... ainda não viu', 'tempo .......... depende se ele', '                 está em ranqueada', '', '> aguardando liberação'], true); else boot(); } };
   }
-  const Entrada = { iniciar, chegaram, telaDaLeitura, telaDaSala, quebrar, DICAS, BOOT };
+  const Entrada = { iniciar, montar, cenario, chegaram, telaDaLeitura, telaDaSala, quebrar, DICAS, BOOT };
   if (typeof module !== 'undefined' && module.exports) module.exports = Entrada;
   else raiz.Entrada = Entrada;
 })(typeof window !== 'undefined' ? window : globalThis);

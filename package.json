@@ -1,7 +1,7 @@
 {
   "name": "estrivisor",
   "productName": "Estrivisor",
-  "version": "3.17.1",
+  "version": "3.17.2",
   "description": "Estrivisor — voz, chat e compartilhamento de tela entre amigos",
   "author": "mateusdevtsr",
   "license": "UNLICENSED",
@@ -61,5 +61,10 @@
     "asarUnpack": [
       "nativo/captura-som/captura_som.node"
     ]
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

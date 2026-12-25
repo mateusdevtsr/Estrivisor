@@ -16,6 +16,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const FUSO_MS = -3 * 60 * 60 * 1000;   // horário de Brasília (o Brasil não tem mais horário de verão)
@@ -92,11 +93,8 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     }
     return d;
   }
-  if (arquivo && fs.existsSync(arquivo)) {
-    const lido = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (lido) { dados = carregar(lido); arquivoNovo = false; }
-    else log.error('[metricas] arquivo ilegível; as estatísticas recomeçam do zero.');
-  }
+  const lido = lerComCopia(arquivo, tentarLer, log);
+  if (lido) { dados = carregar(lido); arquivoNovo = false; }
 
   // ---------- gravação segura (temporário + .bak + troca de nome) ----------
   function paraTexto() {
@@ -117,7 +115,10 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
       if (fs.existsSync(arquivo)) fs.copyFileSync(arquivo, arquivo + '.bak');
       fs.renameSync(tmp, arquivo);
       sujo = false;
-    } catch (e) { log.error('[metricas] não consegui gravar:', e.message); }
+    } catch (e) {
+      log.error('[metricas] não consegui gravar (tento de novo em 30 s):', e.message);
+      if (!relogio) { relogio = setTimeout(gravarAgora, 30000); if (relogio.unref) relogio.unref(); }
+    }
   }
   function marcarSujo() {
     sujo = true;

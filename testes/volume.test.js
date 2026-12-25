@@ -42,3 +42,19 @@ test('áudio: a mesma trilha chegando de novo reaproveita o elemento (não toca 
   assert.match(app, /const el = jaTem\[0\] \|\| track\.attach\(\);/);
   assert.match(app, /if \(x !== el\) \{ track\.detach\(x\); conjunto\.delete\(x\); desfazerReforco\(x\); \}/);
 });
+
+test('volume: mexer em uma pessoa não apaga o que estava guardado das outras', () => {
+  const trecho = app.slice(app.indexOf('const VOLUME_MAXIMO = 200;'), app.indexOf('\n}', app.indexOf('function salvarVolumes()')) + 2);
+  const v = (microfone, extra) => ({ microfone, compartilhamento: 100, musica: 100, ...extra });
+  const guardado = { estrivisor_volumes: JSON.stringify({ joao: v(150), maria: v(60) }) };
+  const localStorage = { getItem: (k) => guardado[k] || null, setItem: (k, x) => { guardado[k] = x; } };
+  const presentes = new Map(); const ler = () => JSON.parse(guardado.estrivisor_volumes);
+  const abrir = () => new Function('volumesPorIdentidade', 'localStorage', trecho + '; return { lerVolumesSalvos, salvarVolumes };')(presentes, localStorage);
+  let a = abrir(); presentes.set('joao', v(140)); a.salvarVolumes(); // só o João apareceu desde que o app abriu
+  assert.deepStrictEqual(ler(), { maria: v(60), joao: v(140) }); // antes a Maria sumia
+  presentes.set('joao', v(100)); a.salvarVolumes(); assert.deepStrictEqual(ler(), { maria: v(60) }); // voltou ao normal: não precisa guardar
+  // No limite, quem sai é quem ficou mais tempo sem mexer (e não o que você acabou de ajustar).
+  guardado.estrivisor_volumes = JSON.stringify(Object.fromEntries(Array.from({ length: 200 }, (_, i) => ['p' + i, v(50)]))); presentes.clear();
+  a = abrir(); presentes.set('novo', v(180)); a.salvarVolumes(); presentes.clear();
+  const depois = abrir().lerVolumesSalvos(); assert.strictEqual(Object.keys(depois).length, 200); assert.ok(depois.novo && !depois.p0 && depois.p1);
+});

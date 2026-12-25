@@ -11,6 +11,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const MAX_NOTAS = 20;
@@ -44,10 +45,7 @@ function criarAdminExtra({ arquivo = null, agora = () => Date.now(), log = conso
     } catch (e) { /* tenta a cópia */ }
     return null;
   }
-  if (arquivo && fs.existsSync(arquivo)) {
-    const l = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (l) dados = l; else log.error('[admin] arquivo ilegível; as configurações da administração começam vazias.');
-  }
+  dados = lerComCopia(arquivo, tentarLer, log) || dados;
   function gravar() {
     if (!arquivo) return;
     fs.mkdirSync(path.dirname(arquivo), { recursive: true });

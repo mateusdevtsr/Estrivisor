@@ -9,6 +9,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const LIMITES = { amigos: 100, pedidosEnviados: 30 };
@@ -40,10 +41,7 @@ function criarAmigos({ arquivo = null, agora = () => Date.now(), log = console, 
     } catch (e) { /* cai no return abaixo */ }
     return null;
   }
-  if (arquivo && fs.existsSync(arquivo)) {
-    const l = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (l) dados = l; else log.error('[amigos] arquivo ilegível; a lista de amigos começa vazia.');
-  }
+  dados = lerComCopia(arquivo, tentarLer, log) || dados;
   // Sorteia um código que ninguém mais usa.
   function novoCodigoUnico() {
     const usados = new Set(Object.values(dados.usuarios).map((u) => u.codigo));
@@ -59,7 +57,10 @@ function criarAmigos({ arquivo = null, agora = () => Date.now(), log = console, 
       if (fs.existsSync(arquivo)) fs.copyFileSync(arquivo, arquivo + '.bak');
       fs.renameSync(tmp, arquivo);
       sujo = false;
-    } catch (e) { log.error('[amigos] não consegui gravar:', e.message); }
+    } catch (e) {
+      log.error('[amigos] não consegui gravar (tento de novo em 30 s):', e.message);
+      if (!relogio) { relogio = setTimeout(gravarAgora, 30000); if (relogio.unref) relogio.unref(); }
+    }
   }
   function marcarSujo() {
     sujo = true;

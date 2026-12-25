@@ -1376,6 +1376,27 @@
         /* O que há de novo: resumido, com "ver tudo" */
         #novidades-corpo.resumido .novidades-extra { display: none; }
         .novidades-ver-tudo { background: none; border: 1px solid var(--borda); color: var(--texto-fraco); margin: 6px 0 10px; font-size: 12.5px; }
+        /* ---------- Recado de Natal e de Ano Novo (fimdeano.js) ---------- */
+        /* Fica embaixo das outras janelas: uma ligação chegando ou um aviso da conta aparecem por cima. */
+        /* Sem o desfoque das outras janelas: com o desenho se mexendo, ele triplicava o uso do processador. */
+        #tela-fimdeano { z-index: 1990; outline: none; backdrop-filter: none; background: rgba(6, 7, 9, 0.93); }
+        .cartao-fimdeano { display: flex; width: min(980px, 94vw); height: min(620px, 90vh); overflow: hidden; border-radius: 16px; border: 1px solid #2a1f23; background: var(--bg); box-shadow: 0 30px 90px rgba(0,0,0,.7); animation: fimdeano-entra .35s ease-out; }
+        @keyframes fimdeano-entra { from { opacity: 0; transform: translateY(14px); } }
+        .fimdeano-cena { position: relative; flex: 0 0 54%; overflow: hidden; background: #0c0a0c; } .fimdeano-cena .setup { position: static; width: 100%; height: 100%; margin: 0; -webkit-mask-image: none; }
+        .fimdeano-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 34px 38px 36px; overflow-y: auto; container-type: inline-size; } .fimdeano-texto .entrada-marca { font-size: 18px; margin-bottom: auto; } .fimdeano-texto .entrada-marca::before { width: 24px; height: 24px; border-width: 2.5px; }
+        #fimdeano-titulo { margin: 24px 0 0; font: 800 40px/1 "Titulos", "Segoe UI", sans-serif; font-size: clamp(22px, calc(100cqi / (var(--letras, 12) * .46)), 68px); font-stretch: 78%; letter-spacing: -.02em; color: #fff; overflow-wrap: anywhere; text-wrap: balance; } #fimdeano-titulo .saudacao { white-space: nowrap; }
+        #fimdeano-texto { margin: 16px 0 26px; font-size: 16px; line-height: 1.55; color: #b6bcc5; text-wrap: pretty; } #fimdeano-fechar { align-self: flex-start; padding: 13px 22px; font-size: 15px; border-radius: 10px; background: var(--sinal); color: var(--sobre-sinal); } #fimdeano-fechar:hover { filter: brightness(1.1); }
+        .fimdeano-cena .pisca.a { animation: fimdeano-pisca 2.6s ease-in-out infinite alternate; } .fimdeano-cena .pisca.b { animation: fimdeano-pisca 2.6s -2.6s ease-in-out infinite alternate; } @keyframes fimdeano-pisca { 0%, 30% { opacity: 1; } 100% { opacity: .35; } }
+        .fimdeano-cena .neve.longe { opacity: .4; animation: fimdeano-neve 17s linear infinite; } .fimdeano-cena .neve.perto { opacity: .62; animation: fimdeano-neve 10s linear infinite; } @keyframes fimdeano-neve { to { transform: translateY(286px); } }
+        .fimdeano-cena .fogo path { fill: none; stroke-width: 2.3; stroke-linecap: round; opacity: 0; animation: fimdeano-fogo 5s var(--atraso) cubic-bezier(.2,.6,.35,1) infinite; } .fimdeano-cena .fogo .clarao { opacity: 0; animation: fimdeano-clarao 5s var(--atraso) ease-out infinite; }
+        @keyframes fimdeano-fogo { 0% { opacity: 1; stroke-dasharray: 0 100; stroke-dashoffset: 0; } 20% { opacity: 1; stroke-dasharray: 60 100; stroke-dashoffset: -16; } 45% { opacity: .9; stroke-dasharray: 26 100; stroke-dashoffset: -72; } 62%, 100% { opacity: 0; stroke-dasharray: 0 100; stroke-dashoffset: -99; } }
+        @keyframes fimdeano-clarao { 0% { opacity: 0; transform: scale(.2); } 14% { opacity: .8; transform: scale(1); } 55%, 100% { opacity: 0; transform: scale(1.1); } }
+        .fimdeano-cena.sem-luz .pisca { animation: none; opacity: .12; } .fimdeano-cena.parada * { animation-play-state: paused !important; }
+        [data-fimdeano="natal"] .tecla:nth-child(3n) { stroke: #2f8a57; } [data-fimdeano="natal"] .tecla:nth-child(5n) { stroke: #a87a2c; } [data-fimdeano="natal"] .gabinete .led { stroke: #43c97b; } [data-fimdeano="natal"] [transform="translate(535 434)"] .led { stroke: #ffc65c; } [data-fimdeano="natal"] [transform="translate(535 504)"] .led { stroke: #ff5c5c; }
+        [data-fimdeano="anonovo"] .led { stroke: #ffc65c; } [data-fimdeano="anonovo"] .botao-pc { fill: #ffc65c; } [data-fimdeano="anonovo"] .tecla { stroke: #7d5a22; } [data-fimdeano="anonovo"] ellipse.luzes { display: none; } [data-fimdeano="anonovo"] .setup .titulo { fill: #ffc65c; } [data-fimdeano="anonovo"] .setup .pronto { fill: #ffd88f; }
+        @media (max-height: 500px) { .fimdeano-texto { padding: 22px 26px 24px; } .fimdeano-texto .entrada-marca { display: none; } #fimdeano-titulo { margin-top: auto; } }
+        @media (max-width: 620px), (max-aspect-ratio: 1/1) { .cartao-fimdeano { flex-direction: column; width: min(520px, 94vw); height: auto; max-height: 92vh; } .fimdeano-cena { flex: 1 100 46vh; min-height: 90px; } .fimdeano-texto { flex: 0 1 auto; padding: 22px 24px 24px; } .fimdeano-texto .entrada-marca { display: none; } #fimdeano-titulo { margin-top: 0; } #fimdeano-titulo { max-width: 100%; font-size: clamp(22px, calc(100cqi / (var(--letras, 12) * .46)), 42px); } #fimdeano-texto { margin: 12px 0 20px; font-size: 15px; } #fimdeano-fechar { align-self: stretch; } }
+        @media (prefers-reduced-motion: reduce) { .cartao-fimdeano, .fimdeano-cena * { animation: none !important; } .fimdeano-cena .fogo path { opacity: .85; } .fimdeano-cena .fogo .clarao { opacity: .5; } }
     </style>
 </head>
 <body>
@@ -1663,7 +1684,7 @@
                 <div class="cfg-dica cfg-intro">O que os outros veem de você e o que o Estrivisor guarda.</div>
                 <div class="cfg-grupo">
                     <div class="cfg-grupo-titulo">Seu perfil</div>
-                    <label class="cfg-check" title="O servidor mede quanto tempo você fica em chamada, quantas mensagens manda etc. para montar o seu perfil, as conquistas e o resumo. Marcando esta opção, só você vê tudo isso."><input type="checkbox" id="check-perfil-privado"><span><b>Deixar meu perfil privado</b><span>Só você vê o seu tempo em chamada, conquistas e resumo.</span></span></label>
+                    <label class="cfg-check" title="O servidor mede quanto tempo você fica em chamada, quantas mensagens manda etc. para montar o seu perfil, as conquistas e o resumo. Marcando esta opção, só você vê tudo isso."><input type="checkbox" id="check-perfil-privado"><span><b>Deixar meu perfil privado</b><span id="dica-perfil-privado">Só você vê o seu tempo em chamada, conquistas e resumo.</span></span></label>
                     <label class="cfg-check" title="Quando você transmite uma janela, guarda o título dela como 'jogo' no seu perfil (para mostrar seus jogos mais transmitidos). Desligado por padrão."><input type="checkbox" id="check-registrar-jogos"><span><b>Registrar o jogo que eu transmito</b><span>Guarda o título da janela no seu perfil. Se você transmitir o navegador, o título da aba também é guardado.</span></span></label>
                 </div>
                 <div class="cfg-grupo">
@@ -1986,6 +2007,19 @@
             <div class="titulo-modal" id="novidades-titulo">O que há de novo</div>
             <div id="novidades-corpo"></div>
             <button id="novidades-fechar" type="button">Entendi</button>
+        </div>
+    </div>
+
+    <!-- Recado de Natal e de Ano Novo (uma vez em cada data; veja modulos/fimdeano.js) -->
+    <div id="tela-fimdeano" class="tela-login" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="fimdeano-titulo" aria-describedby="fimdeano-texto">
+        <div class="cartao-fimdeano" id="fimdeano-cartao">
+            <div class="fimdeano-cena"><div id="cena-fimdeano"></div></div>
+            <div class="fimdeano-texto">
+                <div class="entrada-marca" aria-hidden="true">Estrivisor</div>
+                <h2 id="fimdeano-titulo"></h2>
+                <p id="fimdeano-texto"></p>
+                <button id="fimdeano-fechar" type="button">Entrar no app</button>
+            </div>
         </div>
     </div>
 
@@ -2314,6 +2348,7 @@
     <script src="./modulos/cinema.js"></script>
     <script src="./modulos/imagens.js"></script>
     <script src="./modulos/entrada.js"></script>
+    <script src="./modulos/fimdeano.js"></script>
     <script src="./modulos/emojis.js"></script>
     <script src="./modulos/administracao.js"></script>
     <script src="./estrivisor-app.js"></script>

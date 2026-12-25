@@ -7,6 +7,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 const crypto = require('crypto');
 
 const MAX_SONS = 20;
@@ -44,10 +45,7 @@ function criarSons({ pasta = null, agora = () => Date.now(), log = console } = {
     } catch (e) { /* tenta a cópia */ }
     return null;
   }
-  if (indice && fs.existsSync(indice)) {
-    const lido = tentarLer(indice) || (fs.existsSync(indice + '.bak') ? tentarLer(indice + '.bak') : null);
-    if (lido) dados = lido; else log.error('[sons] índice ilegível; a lista de sons começa vazia.');
-  }
+  dados = lerComCopia(indice, tentarLer, log) || dados;
   function gravarIndice() {
     if (!indice) return;
     try {

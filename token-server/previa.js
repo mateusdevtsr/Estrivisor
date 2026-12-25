@@ -75,17 +75,38 @@ function limpar(t, max) {
   return decodificar(t).replace(PERIGOSOS, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// O que está dentro de cada <meta ...>. Anda letra por letra (um ">" entre aspas não fecha a etiqueta) e com limite de
+// tamanho e de quantidade: uma página feita de propósito (milhares de "<meta" sem fechar) prendia o servidor por segundos.
+const MAX_METAS = 200;
+const MAX_META = 4000;
+function etiquetasMeta(texto) {
+  const saida = [];
+  const abre = /<meta\s/gi;
+  for (let n = 0; n < MAX_METAS && abre.exec(texto); n++) {
+    const inicio = abre.lastIndex; const limite = Math.min(texto.length, inicio + MAX_META);
+    let aspas = '';
+    for (let i = inicio; i < limite; i++) {
+      const c = texto[i];
+      if (aspas) { if (c === aspas) aspas = ''; }
+      else if (c === '"' || c === "'") aspas = c;
+      else if (c === '>') { saida.push(texto.slice(inicio, i)); abre.lastIndex = i; break; }
+      else if (c === '<') break; // começou outra etiqueta: esta estava quebrada
+    }
+  }
+  return saida;
+}
+
 // Lê os <meta> e o <title> do começo do HTML.
 function extrairMeta(html) {
   const cabeca = String(html || '').slice(0, LIMITE_BYTES);
   const metas = {};
-  for (const m of cabeca.matchAll(/<meta\s+([^>]+?)\/?>/gi)) {
+  for (const dentro of etiquetasMeta(cabeca)) {
     const attrs = {};
-    for (const a of m[1].matchAll(/([a-z:\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) attrs[a[1].toLowerCase()] = a[2] !== undefined ? a[2] : a[3];
+    for (const a of dentro.matchAll(/([a-z:\-]{1,40})\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) attrs[a[1].toLowerCase()] = a[2] !== undefined ? a[2] : a[3];
     const chave = (attrs.property || attrs.name || '').toLowerCase();
     if (chave && attrs.content !== undefined && metas[chave] === undefined) metas[chave] = attrs.content;
   }
-  const t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(cabeca);
+  const t = /<title(?:\s[^<>]{0,300})?>([^<]{0,1000})/i.exec(cabeca);
   return {
     titulo: limpar(metas['og:title'] || metas['twitter:title'] || (t && t[1]) || '', 120),
     descricao: limpar(metas['og:description'] || metas['twitter:description'] || metas.description || '', 220),

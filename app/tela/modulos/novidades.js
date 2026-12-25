@@ -9,7 +9,17 @@
   // i = ícone, t = título curto, d = o que é, c = como usar / onde fica (só quando ajuda; pode faltar)
   // Escrito para quem USA o app: curto, no tom de conversa, com detalhe técnico só quando ajuda a usar
   // (formato, limite, atalho, onde fica). Nada sobre servidor, código ou como foi feito por dentro.
+  // semDiscord: true = aparece no app, mas o lançamento não é anunciado no Discord.
   const NOVIDADES = [
+    {
+      versao: '3.17.2', titulo: 'Correções no chat e no volume', semDiscord: true,
+      itens: [
+        { i: '💬', t: 'Mensagem no lugar certo', d: 'Se você trocava de canal enquanto a mensagem ainda ia, ela aparecia no canal errado e apagava o que você estava escrevendo. Corrigido.' },
+        { i: '🔔', t: 'Avisos de volta', d: 'Alguns canais paravam de mostrar mensagem não lida. Quem ficou assim volta ao normal em menos de um minuto.' },
+        { i: '🔊', t: 'O volume de cada um fica', d: 'Mexer no volume de uma pessoa apagava o que você já tinha ajustado pras outras. Agora fica tudo guardado.' },
+        { i: '⚡', t: 'Mensagem na hora', d: 'Quando alguém escrevia logo antes de você, a mensagem demorava uns segundos pra aparecer e vinha sem som.' },
+      ]
+    },
     {
       versao: '3.17.1', titulo: 'Entrada nova e correções',
       itens: [

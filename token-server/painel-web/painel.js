@@ -712,11 +712,12 @@
     else {
       const idadeDias = (Date.now() - b.ultimo.ts) / 86400e3;
       const vps = b.status && b.status.vps;
-      const vpsFalhou = Boolean(vps) && vps !== 'ok' && vps !== 'pendente';
+      const imagensFalhou = Boolean(b.status) && b.status.imagens === 'erro';
+      const vpsFalhou = (Boolean(vps) && vps !== 'ok' && vps !== 'pendente') || imagensFalhou || Boolean(b.status && b.status.local === 'erro');
       const nivel = idadeDias > 8 || vpsFalhou ? 'critico' : 'bom';
       backup = {
         rotulo: 'Último backup', status: { nivel, texto: fmtDiaHora(b.ultimo.ts) },
-        detalhe: pl(b.quantidade, 'cópia no notebook', 'cópias no notebook') + (vps ? ` · cópia na VPS: ${vps === 'ok' ? 'ok' : vps === 'pendente' ? 'em andamento' : 'FALHOU'}` : '') + (idadeDias > 8 ? ' · atrasado' : ''),
+        detalhe: pl(b.quantidade, 'cópia no notebook', 'cópias no notebook') + (vps ? ` · cópia na VPS: ${vps === 'ok' ? 'ok' : vps === 'pendente' ? 'em andamento' : 'FALHOU'}` : '') + (imagensFalhou ? ' · imagens na VPS: FALHOU' : '') + (idadeDias > 8 ? ' · atrasado' : ''),
       };
     }
     kpis('kpis-saude', [

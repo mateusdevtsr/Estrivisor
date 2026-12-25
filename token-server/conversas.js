@@ -10,6 +10,7 @@
 // ============================================================
 const fs = require('fs');
 const path = require('path');
+const { lerComCopia } = require('./lerdados');
 
 const MAX_MENSAGENS = 1000;   // por conversa
 const MAX_TEXTO = 2000;
@@ -43,11 +44,7 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     } catch (e) { /* cai no return abaixo */ }
     return null;
   }
-  if (arquivo && fs.existsSync(arquivo)) {
-    const lido = tentarLer(arquivo) || (fs.existsSync(arquivo + '.bak') ? tentarLer(arquivo + '.bak') : null);
-    if (lido) dados = lido;
-    else log.error('[conversas] arquivo ilegível; o histórico começa vazio.');
-  }
+  dados = lerComCopia(arquivo, tentarLer, log) || dados;
 
   function gravarAgora() {
     if (relogio) { clearTimeout(relogio); relogio = null; }
@@ -59,7 +56,10 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
       if (fs.existsSync(arquivo)) fs.copyFileSync(arquivo, arquivo + '.bak');
       fs.renameSync(temporario, arquivo);
       sujo = false;
-    } catch (e) { log.error('[conversas] não consegui gravar:', e.message); }
+    } catch (e) {
+      log.error('[conversas] não consegui gravar (tento de novo em 30 s):', e.message);
+      if (!relogio) { relogio = setTimeout(gravarAgora, 30000); if (relogio.unref) relogio.unref(); }
+    }
   }
   function marcarSujo() {
     sujo = true;
@@ -205,24 +205,28 @@ function criarConversas({ arquivo = null, agora = () => Date.now(), log = consol
     return saida;
   }
   function tirarReacoesDe(m, usuario) {
-    if (!m.reacoes) return;
+    if (!m.reacoes) return false;
+    let tirou = false;
     for (const e of Object.keys(m.reacoes)) {
+      const antes = m.reacoes[e].length;
       m.reacoes[e] = m.reacoes[e].filter((u) => u !== usuario);
+      if (m.reacoes[e].length !== antes) tirou = true;
       if (!m.reacoes[e].length) delete m.reacoes[e];
     }
     if (!Object.keys(m.reacoes).length) delete m.reacoes;
+    return tirou;
   }
   // Apaga as mensagens da pessoa em todas as conversas (as dos outros ficam). Devolve quantas.
   function apagarDe(usuario) {
-    let n = 0;
+    let n = 0; let tirouReacao = false;
     for (const [chave, c] of Object.entries(dados.conversas)) {
       const antes = c.msgs.length;
       soltarImagens(chave, c.msgs.filter((m) => m.usuario === usuario));
       c.msgs = c.msgs.filter((m) => m.usuario !== usuario && !(m.medalha && m.medalha.usuario === usuario));
       n += antes - c.msgs.length;
-      for (const m of c.msgs) tirarReacoesDe(m, usuario);
+      for (const m of c.msgs) if (tirarReacoesDe(m, usuario)) tirouReacao = true;
     }
-    if (n) marcarSujo();
+    if (n || tirouReacao) marcarSujo(); // quem só reagiu (nunca escreveu) também precisa sumir do disco
     return n;
   }
 

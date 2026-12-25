@@ -758,9 +758,10 @@ function loginComDiscord() {
     let relogio = null;
     const servidorLocal = http.createServer(async (req, res) => {
       const url = new URL(req.url, DISCORD_REDIRECT_URI);
-      if (req.method !== 'GET' || url.pathname !== destino.pathname) { res.writeHead(404); res.end(); return; }
+      // "Connection: close": o navegador guardava a conexão e, tentando entrar de novo em seguida, falava com a tentativa anterior.
+      if (req.method !== 'GET' || url.pathname !== destino.pathname) { res.writeHead(404, { Connection: 'close' }); res.end(); return; }
       const enviarPagina = (status, titulo, texto) => {
-        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
         res.end(paginaDeRetorno(titulo, texto));
       };
       if (url.searchParams.get('state') !== estado) {
@@ -775,6 +776,10 @@ function loginComDiscord() {
       const codigo = url.searchParams.get('code');
       if (!codigo) { enviarPagina(400, 'Algo deu errado', 'O Discord não mandou o código de login. Tente de novo.'); return; }
       const r = await chamarServidor('/auth/discord', { metodo: 'POST', corpo: { codigo, redirectUri: DISCORD_REDIRECT_URI }, semSessao: true, tempo: 20000 });
+      if (terminado) { // cancelou (ou o tempo acabou) enquanto o servidor respondia: não entra na conta
+        enviarPagina(200, 'Login cancelado', 'Você pode fechar esta aba e voltar ao Estrivisor.');
+        return;
+      }
       if (!r.ok) {
         enviarPagina(200, 'Não deu certo', `${r.erro} Volte ao Estrivisor e tente de novo.`);
         finalizar({ ok: false, erro: r.erro });
@@ -1254,12 +1259,13 @@ app.whenReady().then(() => {
 
     // Logs em cada etapa — se travar de novo, dá pra ver exatamente onde,
     // olhando o terminal (ou os logs do electron-updater).
+    // O aviso de falha só aparece se a atualização foi ENCONTRADA e deu erro ao baixar/instalar, e uma vez só.
+    // Sem internet (ao abrir ou nas conferências a cada 4 horas), o erro fica só no log: não é problema de quem está usando.
+    let atualizacaoEncontrada = false; let avisouFalha = false;
     autoUpdater.on('checking-for-update', () => {
+      atualizacaoEncontrada = false; // cada conferência começa do zero
       console.log('[atualização] verificando se tem versão nova...');
     });
-    // O aviso de falha só aparece se a atualização foi ENCONTRADA e deu erro ao baixar/instalar.
-    // Sem internet ao abrir o app, o erro fica só no log (não é problema de quem está usando).
-    let atualizacaoEncontrada = false;
     autoUpdater.on('update-available', (info) => {
       atualizacaoEncontrada = true;
       console.log('[atualização] versão nova encontrada:', info.version);
@@ -1302,7 +1308,8 @@ app.whenReady().then(() => {
 
     autoUpdater.on('error', (err) => {
       console.error('[atualização] erro:', err);
-      if (!atualizacaoEncontrada) return; // erro de rede ao procurar: só log
+      if (!atualizacaoEncontrada || avisouFalha) return; // erro de rede ao procurar, ou já avisei: só log
+      avisouFalha = true;
       // Havia versão nova e o download/instalação falhou: avisa com link pra baixar manualmente.
       dialog.showMessageBox({
         type: 'warning',

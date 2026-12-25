@@ -29,6 +29,10 @@
   function funcionamento(f, agora) {
     if (!f || typeof f !== 'object') return [];
     const itens = []; const num = (v) => typeof v === 'number' && Number.isFinite(v);
+    (Array.isArray(f.estragados) ? f.estragados : []).slice(0, 5).forEach((x) => {
+      if (!x || typeof x.arquivo !== 'string' || !num(x.ts)) return;
+      itens.push({ nome: 'Arquivo de dados estragado', tom: x.vazio ? 'ruim' : 'atencao', texto: `${x.arquivo.slice(0, 60)}, ${haQuanto(agora - x.ts)}. ${x.vazio ? 'A cópia também estava ruim e ele começou vazio: volte pelo backup.' : 'Voltou pela cópia, então pode faltar só o último minuto.'} O original está na pasta dados.` });
+    });
     if (f.voz && num(f.voz.ts)) {
       const velha = agora - f.voz.ts > 5 * 60000;
       itens.push(velha ? { nome: 'Servidor de voz', tom: 'atencao', texto: 'Ainda sem medição recente.' }
@@ -44,8 +48,8 @@
     if (b && b.configurado) {
       if (!num(b.ts)) itens.push({ nome: 'Cópia de segurança', tom: 'ruim', texto: 'Nenhuma cópia encontrada.' });
       else {
-        const idade = agora - b.ts; const erroVps = b.vps === 'erro';
-        itens.push({ nome: 'Cópia de segurança', tom: idade > 15 * DIA ? 'ruim' : idade > 8 * DIA || erroVps ? 'atencao' : 'bom', texto: `A última foi ${haQuanto(idade)}.${erroVps ? ' Está no notebook, mas não foi para a VPS.' : ''}` });
+        const idade = agora - b.ts; const erroLocal = b.local === 'erro'; const erroVps = b.vps === 'erro' || b.imagens === 'erro';
+        itens.push({ nome: 'Cópia de segurança', tom: idade > 15 * DIA || erroLocal ? 'ruim' : idade > 8 * DIA || erroVps ? 'atencao' : 'bom', texto: `A última foi ${haQuanto(idade)}.${erroLocal ? ' A tentativa mais recente falhou.' : b.vps === 'erro' ? ' Está no notebook, mas não foi para a VPS.' : erroVps ? ' As imagens não foram para a VPS.' : ''}` });
       }
     }
     return itens;

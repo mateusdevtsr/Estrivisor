@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { diaDe, horaDe, semanaDe, DIA_MS } = require('./metricas');
 const { ErroDiscord } = require('./discord');
+const { listarEstragados } = require('./lerdados');
 
 const PASTA_WEB = path.join(__dirname, 'painel-web');
 const COOKIE_SESSAO = '__Secure-painel';
@@ -449,7 +450,7 @@ function criarPainel(ctx) {
         const texto = fs.readFileSync(path.join(ctx.pastaBackups, 'status.txt'), 'utf8').slice(0, 2000);
         status = {};
         for (const linha of texto.split('\n')) {
-          const mm = /^(data|local|vps)=([\w :.-]{0,40})$/.exec(linha.trim());
+          const mm = /^(data|local|vps|imagens)=([\w :.-]{0,40})$/.exec(linha.trim());
           if (mm) status[mm[1]] = mm[2];
         }
       } catch (e) { /* o backup.sh antigo não escrevia o status */ }
@@ -503,7 +504,7 @@ function criarPainel(ctx) {
     let disco = null;
     try { const s = fs.statfsSync(ctx.pastaDados); disco = { totalGB: (s.blocks * s.bsize) / 1e9, livreGB: (s.bavail * s.bsize) / 1e9 }; } catch (e) { /* sem informação de disco */ }
     const b = lerBackup();
-    return { ligadoEm: Math.round(t0()), disco, backup: { configurado: b.configurado === true, ts: b.ultimo ? Math.round(b.ultimo.ts) : null, vps: (b.status && b.status.vps) || null } };
+    return { ligadoEm: Math.round(t0()), disco, estragados: listarEstragados([ctx.pastaDados, path.join(ctx.pastaDados, 'sons')]), backup: { configurado: b.configurado === true, ts: b.ultimo ? Math.round(b.ultimo.ts) : null, vps: (b.status && b.status.vps) || null, local: (b.status && b.status.local) || null, imagens: (b.status && b.status.imagens) || null } };
   };
   return router;
 }
