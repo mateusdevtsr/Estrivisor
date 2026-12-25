@@ -2,6 +2,7 @@
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const tls = require('tls');
 const express = require('express');
 const { AccessToken, RoomServiceClient } = require('livekit-server-sdk');
 const { salaLotada } = require('./lotacao');
@@ -61,6 +62,10 @@ const { criarChaves, ErroChave } = require('./chaves');
 const { criarMetricas, compararVersoes } = require('./metricas');
 const { criarDownloads } = require('./downloads');
 const { criarPainel } = require('./painel');
+const { criarQuedas } = require('./quedas');
+const { criarMaquinas } = require('./maquinas');
+const { criarAvisos, duracao } = require('./avisos');
+const { avaliar } = require('./vigia');
 const { criarPrevia } = require('./previa');
 const { criarChamadas, ErroChamada } = require('./chamadas');
 const { criarSustos, ErroSusto } = require('./sustos');
@@ -2514,8 +2519,45 @@ const PAINEL_REDIRECT_URI = String(process.env.PAINEL_REDIRECT_URI || '').trim()
 if (PAINEL_REDIRECT_URI && !/^https:\/\/[A-Za-z0-9.-]+\/painel\/retorno$/.test(PAINEL_REDIRECT_URI)) {
   console.warn('[aviso] PAINEL_REDIRECT_URI deveria ser https://api.SEU-DOMINIO/painel/retorno (o login do painel pode falhar).');
 }
+// Quedas, máquinas (notebook e VPS) e avisos no Discord. Veja quedas.js, maquinas.js, vigia.js e avisos.js.
+const PASTA_BACKUPS = String(process.env.BACKUP_DIR || '').trim() || null;
+const quedas = criarQuedas({ arquivo: path.join(path.dirname(ARQUIVO_DADOS), 'quedas.json') });
+const maquinas = criarMaquinas({
+  arquivo: path.join(path.dirname(ARQUIVO_DADOS), 'maquinas.json'), pasta: PASTA_BACKUPS ? path.join(PASTA_BACKUPS, 'monitor') : null,
+  limiteTrafegoGB: Number(process.env.VPS_TRAFEGO_GB) > 0 ? Number(process.env.VPS_TRAFEGO_GB) : 4000,
+});
+const avisos = criarAvisos({
+  arquivo: path.join(path.dirname(ARQUIVO_DADOS), 'avisos.json'), endereco: process.env.AVISOS_DISCORD_WEBHOOK,
+  mencionar: String(process.env.ADMIN_DISCORD_IDS || '').split(',')[0].trim(),
+});
+let certificado = null; // { ate, em }: até quando vale o certificado do endereço das calls
+let ultimasSalas = [];  // [{ sala, pessoas, telas, desde }] da última foto
+
+// O que está errado agora (vigia.js decide). Usado pelo topo do painel e pelos avisos.
+function problemasAgora() {
+  const t = Date.now(); const s = rotasDoPainel.situacao(); const nova = versaoPublicada();
+  const calls = quedas.aberta('calls'); const semInternet = quedas.aberta('internet');
+  return avaliar({
+    agora: t, callsFora: calls ? calls.inicio : null, semInternet: semInternet ? semInternet.inicio : null,
+    estragados: s.estragados, backup: s.backup, disco: s.disco, temperaturaC: s.temperaturaC,
+    maquinas: maquinas.resumo(), medias: { notebook: maquinas.mediaRecente('notebook', 10), vps: maquinas.mediaRecente('vps', 10) },
+    certificado: certificado ? { dias: (certificado.ate - t) / 86400000 } : null,
+    erros10min: metricas.amostrasRecentes(1).filter((a) => a.ts >= t - 600000).reduce((n, a) => n + a.erros, 0),
+    pedidos: acesso.listar().pedidos.length, denuncias: moderacao.abertas(), nova,
+    atrasados: nova ? metricas.versoesPorPessoa(30).pessoas.filter((p) => compararVersoes(p.versao, nova) < 0 && acesso.situacao(p.usuario).estado === 'ok').length : 0,
+    avisosLigados: avisos.ligado,
+  });
+}
+// Em que servidor e canal as pessoas estão falando agora. Só a quantidade, sem os nomes.
+function salasAgora() {
+  return ultimasSalas.map((s) => {
+    const x = interpretarSala(s.sala); const srv = x ? repo.servidorPorId(x.servidorId) : null; const canal = srv ? (srv.canais || []).find((c) => c.id === x.canalId) : null;
+    return { servidor: srv ? srv.nome : null, canal: canal ? canal.nome : null, pessoas: s.pessoas, telas: s.telas, desde: s.desde };
+  }).sort((a, b) => b.pessoas - a.pessoas);
+}
 const rotasDoPainel = criarPainel({
   metricas, conversas, sessoes, repo, acesso, amigos, moderacao, chaves, downloads,
+  quedas, maquinas, avisos, problemas: problemasAgora, salasAgora, versaoPublicada, online, certificado: () => certificado,
   ehAdmin: (u) => acesso.ehAdmin(u),
   contaDoCodigo,
   buscarDiscord: () => buscarNoDiscord,
@@ -2527,7 +2569,7 @@ const rotasDoPainel = criarPainel({
   acessoRestrito: ACESSO_RESTRITO, exigirAceite: EXIGIR_ACEITE, versaoTermos: VERSAO_TERMOS,
   versaoMinima: () => versaoMinimaAtual(), maxPorSala: () => maxPorSalaAtual(),
   pastaDados: path.dirname(ARQUIVO_DADOS),
-  pastaBackups: String(process.env.BACKUP_DIR || '').trim() || null,
+  pastaBackups: PASTA_BACKUPS,
   imagens: () => imagensDoChat.situacao(),
 });
 app.use('/painel', rotasDoPainel);
@@ -2552,8 +2594,9 @@ async function conferirQualidade(sala, p) {
   if (QUALIDADE_TRAVAR) await comPrazo(roomService.mutePublishedTrack(sala, usuario, faixa.sid, true)).catch(() => {});
 }
 let fotografando = false;
+// Devolve { livekitOk }, ou null se pulou.
 async function fotografar() {
-  if (fotografando) return; // a anterior ainda não terminou (LiveKit lento): pula esta
+  if (fotografando) return null; // a anterior ainda não terminou (LiveKit lento): pula esta
   fotografando = true;
   try {
     const requisicoes = pedidosNoMinuto; const erros = errosNoMinuto;
@@ -2566,20 +2609,66 @@ async function fotografar() {
       const comGente = (rooms || []).filter((r) => Number(r.numParticipants) > 0);
       salas = comGente.length;
       voz = comGente.reduce((n, r) => n + Number(r.numParticipants || 0), 0);
-      for (const r of comGente.slice(0, 50)) {
+      const antes = new Map(ultimasSalas.map((s) => [s.sala, s.desde]));
+      const agoraSalas = comGente.map((r) => ({ sala: String(r.name), pessoas: Number(r.numParticipants), telas: 0, desde: antes.get(String(r.name)) || Date.now() }));
+      for (const [i, r] of comGente.slice(0, 50).entries()) {
         try {
           const participantes = await comPrazo(roomService.listParticipants(r.name));
-          telas += participantes.filter((p) => (p.tracks || []).some((f) => faixaEhDe(f, FAIXA.TELA) && !f.muted)).length;
+          agoraSalas[i].telas = participantes.filter((p) => (p.tracks || []).some((f) => faixaEhDe(f, FAIXA.TELA) && !f.muted)).length;
+          telas += agoraSalas[i].telas;
           for (const p of participantes) await conferirQualidade(r.name, p);
         } catch (e) { /* a sala fechou no meio */ }
       }
+      ultimasSalas = agoraSalas;
     } catch (e) {
-      livekitOk = false;
+      livekitOk = false; ultimasSalas = [];
     }
     metricas.amostra({ online: presencaAgora().online, voz, salas, telas, livekitOk, latencia, requisicoes, erros });
+    return { livekitOk };
   } finally {
     fotografando = false;
   }
+}
+
+// O LiveKit não respondeu: foi ele ou foi a internet de casa? Pergunta para dois endereços que nunca caem juntos.
+let temInternet = async () => {
+  const chega = async (url) => { await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(5000) }); return true; };
+  try { return await Promise.any([chega('https://www.cloudflare.com/cdn-cgi/trace'), chega('https://discord.com/api/v10/gateway')]); } catch (e) { return false; }
+};
+// Uma vez por minuto: mede, anota se algo caiu ou voltou, lê o monitor das máquinas e manda os avisos.
+async function minuto() {
+  const foto = await fotografar();
+  if (foto) {
+    const internet = foto.livekitOk ? true : await temInternet();
+    quedas.observar({ internet, calls: internet ? foto.livekitOk : null }); // sem internet não dá para saber das calls
+  }
+  quedas.bater();
+  maquinas.ler();
+  quedas.importar(maquinas.quedasDeFora());
+  await avisos.passar(problemasAgora().filter((p) => p.avisar));
+  await avisos.resumoDaSemana(textoDaSemana);
+}
+// Resumo de segunda-feira: só totais, nenhum nome.
+function textoDaSemana() {
+  const dias = metricas.serie(15).slice(0, -1); const agora7 = dias.slice(7); const antes = dias.slice(0, 7); const comparar = antes.every((d) => d.ativos !== null && d.minutosVoz !== null);
+  const soma = (l, f) => l.reduce((n, d) => n + f(d), 0); const horas = (min) => `${Math.round(min / 60)} h`;
+  const linha = (nome, f, mostrar = String) => { const a = soma(agora7, f); const b = soma(antes, f); return `**${mostrar(a)}** ${nome}${comparar && b > 0 ? ` (na anterior, ${mostrar(b)})` : ''}`; };
+  const q = quedas.resumo(7); const d7 = q.disponibilidade.app.d7; const doApp = q.lista.filter((x) => x.tipo !== 'calls').length;
+  return [
+    `**${metricas.pessoasEntre(1, 7)}** pessoas usaram o app (na anterior, ${metricas.pessoasEntre(8, 14)})`,
+    linha('mensagens', (d) => (d.msgCanal || 0) + (d.msgDm || 0)), linha('em call, somando todo mundo', (d) => d.minutosVoz || 0, horas),
+    `${doApp ? `**${doApp}** ${doApp === 1 ? 'queda' : 'quedas'}` : '**Nenhuma** queda'}${d7 ? `, ${d7.pct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% do tempo no ar` : ''}`,
+  ].join('\n');
+}
+// Até quando vale o certificado HTTPS do endereço das calls (só olha, não manda nada).
+function conferirCertificado() {
+  let u; try { u = new URL(LIVEKIT_URL.replace(/^ws/, 'http')); } catch (e) { return; }
+  if (u.protocol !== 'https:') return;
+  const s = tls.connect({ host: u.hostname, port: Number(u.port) || 443, servername: u.hostname, rejectUnauthorized: false, timeout: 10000 }, () => {
+    const ate = Date.parse((s.getPeerCertificate() || {}).valid_to); if (Number.isFinite(ate)) certificado = { ate, em: Date.now() };
+    s.end();
+  });
+  s.on('error', () => {}); s.on('timeout', () => s.destroy());
 }
 
 // Pedido com JSON quebrado ou grande demais: responde curto, sem mostrar detalhes internos.
@@ -2598,11 +2687,12 @@ module.exports = {
   notificacoes,
   _trocarEnviadorNotificacoes: (novo) => { enviadorFcm = novo; },
   _fotografar: fotografar, _conferirSaidas: conferirSaidas, _estatisticas: estatisticas,
+  _minuto: minuto, _quedas: quedas, _maquinas: maquinas, _avisos: avisos, _textoDaSemana: textoDaSemana, _trocarSondaInternet: (nova) => { temInternet = nova; },
 };
 
 // Ao desligar (docker stop / reiniciar), grava na hora o que ainda estava esperando pra ir pro disco.
 function gravarTudoEsair() {
-  try { conversas.gravarAgora(); amigos.gravarAgora(); metricas.gravarAgora(); estatisticas.gravarAgora(); } catch (e) { console.error(e); }
+  try { quedas.bater({ limpo: true }); conversas.gravarAgora(); amigos.gravarAgora(); metricas.gravarAgora(); estatisticas.gravarAgora(); maquinas.gravarAgora(); } catch (e) { console.error(e); }
   process.exit(0);
 }
 
@@ -2610,7 +2700,13 @@ if (require.main === module) {
   process.on('SIGTERM', gravarTudoEsair);
   process.on('SIGINT', gravarTudoEsair);
   // Estatísticas: foto a cada minuto e o total de downloads do GitHub a cada 3 horas.
-  const tirarFoto = () => { fotografar().catch((e) => console.error('[metricas] foto falhou:', e && e.message)); };
+  const medicoes = metricas.amostrasRecentes(24);
+  quedas.semear(medicoes); // primeira vez: aproveita as medições que já existem
+  const fora = quedas.iniciar(medicoes.length ? medicoes[medicoes.length - 1].ts : null);
+  // Quem avisa que o servidor caiu e voltou é a VPS (vigia.sh). Aqui vai só o que ela não sabe: o motivo.
+  if (fora && (fora.m === 'luz' || fora.m === 'travou')) avisos.avulso('info', 'Por que o servidor ficou fora', `${fora.m === 'luz' ? 'O notebook desligou de repente. Pode ter faltado luz, ou ele travou.' : 'O servidor parou sozinho, com o notebook ligado, e o Docker ligou de novo.'}\n\nFicou fora ${duracao(fora.f - fora.i)}.`).catch(() => {});
+  setTimeout(conferirCertificado, 20 * 1000).unref(); setInterval(conferirCertificado, 12 * 60 * 60 * 1000).unref();
+  const tirarFoto = () => { minuto().catch((e) => console.error('[painel] medição do minuto falhou:', e && e.message)); };
   setTimeout(tirarFoto, 5 * 1000).unref();
   setInterval(tirarFoto, 60 * 1000).unref();
   const anotarDownloads = () => downloads.atualizar().then((d) => { if (d.ok) metricas.registrarDownloads(d.total.instalador); }).catch(() => {});

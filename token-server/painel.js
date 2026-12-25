@@ -19,6 +19,7 @@ const express = require('express');
 const { diaDe, horaDe, semanaDe, DIA_MS } = require('./metricas');
 const { ErroDiscord } = require('./discord');
 const { listarEstragados } = require('./lerdados');
+const { situacaoGeral } = require('./vigia');
 
 const PASTA_WEB = path.join(__dirname, 'painel-web');
 const COOKIE_SESSAO = '__Secure-painel';
@@ -36,7 +37,7 @@ const ACAO_ENTROU = 'entrou no painel de monitoramento';
 const ACAO_TENTOU = 'tentou entrar no painel de monitoramento (não é administrador)';
 
 const CSP = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: https://cdn.discordapp.com",
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: https://cdn.discordapp.com", "font-src 'self'",
   "connect-src 'self'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 
@@ -70,9 +71,9 @@ function criarPainel(ctx) {
   const tentativas = new Map(); // conta não-admin -> última vez que foi pro Histórico
   let tentativasNaHora = { inicio: 0, n: 0 };
 
-  // Arquivos da página (lidos uma vez; não serve nada além destes três).
+  // Arquivos da página (lidos uma vez; não serve nada além destes quatro).
   const web = {};
-  for (const [nome, tipo] of [['index.html', 'text/html; charset=utf-8'], ['painel.css', 'text/css; charset=utf-8'], ['painel.js', 'text/javascript; charset=utf-8']]) {
+  for (const [nome, tipo] of [['index.html', 'text/html; charset=utf-8'], ['painel.css', 'text/css; charset=utf-8'], ['painel.js', 'text/javascript; charset=utf-8'], ['fonte-titulos.woff2', 'font/woff2']]) {
     try { web[nome] = { corpo: fs.readFileSync(path.join(PASTA_WEB, nome)), tipo }; } catch (e) { log.error(`[painel] faltou o arquivo painel-web/${nome}`); }
   }
 
@@ -119,12 +120,14 @@ function criarPainel(ctx) {
     return (req, res) => {
       const a = web[nome];
       if (!a) return pagina(res, 500, 'Painel incompleto', 'Faltam arquivos do painel no servidor (pasta painel-web).', { voltar: false });
+      if (nome.endsWith('.woff2')) res.set('Cache-Control', 'private, max-age=604800'); // a letra não muda: não precisa baixar de novo a cada visita
       res.type(a.tipo).send(a.corpo);
     };
   }
   router.get('/', servir('index.html'));
   router.get('/painel.css', servir('painel.css'));
   router.get('/painel.js', servir('painel.js'));
+  router.get('/fonte-titulos.woff2', servir('fonte-titulos.woff2'));
 
   // ---------- login com Discord ----------
   const loginConfigurado = () => Boolean(ctx.clientId && ctx.clientSecret && ctx.redirectUri);
@@ -255,6 +258,21 @@ function criarPainel(ctx) {
     res.json({ ok: true });
   });
 
+  // Manda uma mensagem de teste no canal de avisos do Discord. É a única coisa que o painel "faz": o resto é só leitura.
+  let ultimoTeste = 0;
+  router.post('/api/testar-aviso', async (req, res) => {
+    const site = req.get('sec-fetch-site');
+    if (site && site !== 'same-origin') return res.status(403).json({ erro: 'Pedido de outro site.' });
+    if (agora() - ultimoTeste < 20000) return res.status(429).json({ erro: 'Espere uns segundos antes de testar de novo.' });
+    ultimoTeste = agora();
+    try {
+      const erro = await ctx.avisos.testar();
+      cache.clear();
+      if (erro) return res.status(409).json({ erro });
+      res.json({ ok: true });
+    } catch (e) { log.error('[painel] erro no teste do aviso:', e.message); res.status(500).json({ erro: 'Não deu para testar agora.' }); }
+  });
+
   router.get('/api/resumo', (req, res) => {
     const dias = PERIODOS.includes(Number(req.query.dias)) ? Number(req.query.dias) : 30;
     const c = cache.get(dias);
@@ -273,7 +291,7 @@ function criarPainel(ctx) {
   function montarResumo(nDias) {
     const t = agora();
     const hoje = diaDe(t);
-    const m = ctx.metricas.resumo(nDias);
+    const m = ctx.metricas.resumo(nDias * 2 + 1); // o período pedido, o de antes dele e um dia de sobra (para comparar só dias completos)
     const inicioDia = diaDe(m.inicio);
     const limitePeriodo = t - nDias * DIA_MS;
     const limite30 = t - 30 * DIA_MS;
@@ -282,6 +300,8 @@ function criarPainel(ctx) {
     const guardadasPorDia = new Map();
     const porHora = new Array(24).fill(0);
     const porSemana = new Array(7).fill(0);
+    const calorMsg = Array.from({ length: 7 }, () => new Array(24).fill(0)); // dia da semana x hora, nos últimos 28 dias (4 de cada)
+    const limite28 = t - 28 * DIA_MS;
     const porServidor = new Map();
     const nomesDosDias = new Map(); // nº do dia -> "2026-10-13"
     const diaRapido = (ts) => {
@@ -298,6 +318,7 @@ function criarPainel(ctx) {
       if (dm) g.dm++; else g.canal++;
       guardadasPorDia.set(d, g);
       if (ts >= limite30) { porHora[horaDe(ts)]++; porSemana[semanaDe(ts)]++; }
+      if (ts >= limite28) calorMsg[semanaDe(ts)][horaDe(ts)]++;
       if (!dm) {
         const sid = chave.split(':')[1];
         const s = porServidor.get(sid) || { guardadas: 0, periodo: 0, ultima: null };
@@ -310,7 +331,7 @@ function criarPainel(ctx) {
 
     // Série por dia: antes da coleta, as mensagens vêm das guardadas (estimativa); depois, do contador.
     let ultimoTotalDownloads = null;
-    const serie = m.serie.map((r) => {
+    const todos = m.serie.map((r) => {
       const g = guardadasPorDia.get(r.dia) || { canal: 0, dm: 0 };
       let msgCanal = r.msgCanal; let msgDm = r.msgDm; let msgEstimado = false;
       if (r.dia < inicioDia) { msgCanal = g.canal; msgDm = g.dm; msgEstimado = true; }
@@ -329,6 +350,17 @@ function criarPainel(ctx) {
         requisicoes: r.requisicoes, erros: r.erros, falhasLivekit: r.falhasLivekit, downloads,
       };
     });
+    const serie = todos.slice(-nDias);
+    const serieAnterior = todos.slice(-nDias * 2, -nDias).map((r) => ({ dia: r.dia, coletado: r.coletado, ativos: r.ativos, novos: r.novos, msgCanal: r.msgCanal, msgDm: r.msgDm, minutosVoz: r.minutosVoz, picoVoz: r.picoVoz }));
+    // Comparação justa: os últimos N dias completos (sem o de hoje, que está pela metade) contra os N de antes.
+    const completos = todos.slice(-nDias - 1, -1); const antes = todos.slice(-nDias * 2 - 1, -nDias - 1);
+    const comparavel = antes.length === nDias && antes.every((r) => r.coletado);
+    const comparar = (de) => (comparavel ? { agora: completos.reduce((n, r) => n + de(r), 0), antes: antes.reduce((n, r) => n + de(r), 0) } : null);
+    const comparacao = {
+      ativosPorDia: comparavel ? { agora: comparar((r) => r.ativos || 0).agora / nDias, antes: comparar((r) => r.ativos || 0).antes / nDias } : null,
+      mensagens: comparar((r) => (r.msgCanal || 0) + (r.msgDm || 0)), minutosVoz: comparar((r) => r.minutosVoz || 0), minutosTela: comparar((r) => r.minutosTela || 0),
+      novos: comparar((r) => r.novos || 0), entradasVoz: comparar((r) => r.entradasVoz || 0), erros: comparar((r) => r.erros || 0),
+    };
     const somaSerie = (campo) => serie.reduce((n, r) => n + (r[campo] || 0), 0);
     const deHoje = serie[serie.length - 1];
 
@@ -363,10 +395,27 @@ function criarPainel(ctx) {
     const chavesLista = ctx.chaves.listar();
     const totaisMsg = ctx.conversas.totais();
     const downloads = ctx.downloads.obter();
+    const publicada = ctx.versaoPublicada();
+
+    // Uma linha por pessoa com acesso: o mesmo que o administrador já vê no app, em Administração > Pessoas.
+    const versaoDe = new Map(ctx.metricas.versoesPorPessoa(90).pessoas.map((p) => [p.usuario, p.versao]));
+    const liberadoEm = new Map(acessoLista.autorizados.map((a) => [a.usuario, a.desde || null]));
+    const lista = [...new Set([...liberadoEm.keys(), ...diretorio.map((p) => p.usuario)])].filter((u) => ctx.acesso.situacao(u).estado === 'ok').map((u) => {
+      const nome = ctx.nomeConhecido(u); const uso = ctx.metricas.dadosDe(u) || {};
+      return { nome: nome && nome !== u ? nome : 'Sem nome', online: ctx.online(u), ultimaVez: ctx.online(u) ? t : ctx.acesso.ultimaVez(u), versao: versaoDe.get(u) || null, diasDeUso: (uso.diasDeUsoNosUltimos31Dias || []).length, desde: liberadoEm.get(u) || null };
+    }).sort((a, b) => (b.ultimaVez || 0) - (a.ultimaVez || 0));
+    const problemas = ctx.problemas();
 
     return {
       geradoEm: t,
       periodoDias: nDias,
+      situacao: situacaoGeral(problemas),
+      problemas: problemas.map((p) => ({ id: p.id, nivel: p.nivel, titulo: p.titulo, detalhe: p.detalhe, fazer: p.fazer, pagina: p.pagina })),
+      comparacao, serieAnterior,
+      quedas: ctx.quedas.resumo(90),
+      maquinas: ctx.maquinas.resumo(),
+      avisos: ctx.avisos.situacao(),
+      certificado: ctx.certificado(),
       inicioColeta: m.inicio,
       config: {
         acessoRestrito: ctx.acessoRestrito, exigirAceite: ctx.exigirAceite, versaoTermos: ctx.versaoTermos,
@@ -379,6 +428,7 @@ function criarPainel(ctx) {
         salasAtivas: fotoRecente ? fotoRecente.salas : null,
         transmitindo: fotoRecente ? fotoRecente.telas : null,
         livekit: fotoRecente ? { ok: fotoRecente.livekitOk, latenciaMs: fotoRecente.latencia, em: fotoRecente.ts } : null,
+        salas: fotoRecente ? ctx.salasAgora() : [],
       },
       pessoas: {
         ativasHoje: m.ativos.hoje, ativas7: m.ativos.dias7, ativas30: m.ativos.dias30,
@@ -386,6 +436,7 @@ function criarPainel(ctx) {
         liberadas: acessoLista.autorizados.length, pedidosPendentes: acessoLista.pedidos.length,
         punidas: acessoLista.punidos.filter((p) => p.vigente).length, aceitaramTermos: aceitaram,
         loginsNoPeriodo: somaSerie('logins'),
+        retencao: ctx.metricas.retencao(), lista,
       },
       aparelhos: ctx.sessoes.estatisticas(),
       mensagens: {
@@ -394,12 +445,13 @@ function criarPainel(ctx) {
         canaisNoPeriodo: somaSerie('msgCanal'), dmNoPeriodo: somaSerie('msgDm'),
         desdeSempre: totaisMsg.enviadas, guardadas: totaisMsg.guardadas,
         conversasDm: totaisMsg.conversasDm, canaisComMensagens: totaisMsg.conversasCanal,
-        porHora, porSemana,
+        porHora, porSemana, calor: calorMsg.map((l) => l.map((x) => Math.round(x / 4 * 100) / 100)),
       },
       chamadas: {
         minutosNoPeriodo: somaSerie('minutosVoz'), minutosTelaNoPeriodo: somaSerie('minutosTela'),
         entradasNoPeriodo: somaSerie('entradasVoz'), salasCheiasNoPeriodo: somaSerie('salasCheias'),
         picoNoPeriodo: Math.max(0, ...serie.map((r) => r.picoVoz || 0)),
+        calor: ctx.metricas.calorVoz(nDias),
       },
       servidores: {
         total: servidores.length,
@@ -421,14 +473,15 @@ function criarPainel(ctx) {
         chavesUsadas: chavesLista.chaves.filter((c) => c.usadaPor).length,
         contasComNivel: chavesLista.concedidos.filter((c) => !c.vencido).length,
       },
-      versoes: m.versoes,
+      versoes: m.versoes, versaoPublicada: publicada,
       downloads: {
         ok: downloads.ok, erro: downloads.erro, atualizadoEm: downloads.atualizadoEm,
         total: downloads.total, versoes: downloads.versoes.slice(0, 15),
         noPeriodo: serie.some((r) => r.downloads !== null) ? somaSerie('downloads') : null,
       },
       serie,
-      ultimas24h: m.amostras.map((a) => ({ ts: a.ts, online: a.online, voz: a.voz, telas: a.telas, salas: a.salas, requisicoes: a.requisicoes, erros: a.erros, livekitOk: a.livekitOk, latencia: a.latencia })),
+      // Em listas curtas, e não em objetos: são 1.440 medições, e isto é baixado a cada minuto.
+      ultimas24h: { campos: ['ts', 'online', 'voz', 'telas', 'requisicoes', 'erros', 'livekitOk', 'latencia'], linhas: m.amostras.map((a) => [Math.round(a.ts / 1000), a.online, a.voz, a.telas, a.requisicoes, a.erros, a.livekitOk ? 1 : 0, a.latencia]) },
       saude: lerSaude(),
       hoje,
     };
@@ -454,19 +507,16 @@ function criarPainel(ctx) {
           if (mm) status[mm[1]] = mm[2];
         }
       } catch (e) { /* o backup.sh antigo não escrevia o status */ }
-      return { configurado: true, quantidade: lista.length, ultimo: lista[0] || null, status };
+      return { configurado: true, quantidade: lista.length, ultimo: lista[0] || null, lista: lista.slice(0, 6).map((x) => ({ ts: x.ts, kb: x.kb })), status };
     } catch (e) {
       return { configurado: true, erro: 'Não consegui ler a pasta de backups.' };
     }
   }
 
-  function lerSaude() {
-    const mem = process.memoryUsage();
-    let disco = null;
-    try {
-      const s = fs.statfsSync(ctx.pastaDados);
-      disco = { totalGB: (s.blocks * s.bsize) / 1e9, livreGB: (s.bavail * s.bsize) / 1e9 };
-    } catch (e) { /* sem informação de disco */ }
+  function lerDisco() {
+    try { const s = fs.statfsSync(ctx.pastaDados); return { totalGB: (s.blocks * s.bsize) / 1e9, livreGB: (s.bavail * s.bsize) / 1e9 }; } catch (e) { return null; /* sem informação de disco */ }
+  }
+  function lerTemperatura() {
     let temperaturaC = null;
     try {
       for (const z of fs.readdirSync('/sys/class/thermal')) {
@@ -475,6 +525,11 @@ function criarPainel(ctx) {
         if (Number.isFinite(v) && v > 0 && v < 150000) temperaturaC = Math.max(temperaturaC || 0, Math.round(v / 100) / 10);
       }
     } catch (e) { /* sem sensor visível */ }
+    return temperaturaC;
+  }
+  function lerSaude() {
+    const mem = process.memoryUsage();
+    const disco = lerDisco(); const temperaturaC = lerTemperatura();
     const arquivos = [];
     try {
       for (const nome of fs.readdirSync(ctx.pastaDados)) {
@@ -499,12 +554,10 @@ function criarPainel(ctx) {
   }
   const t0 = () => Date.now() - process.uptime() * 1000;
 
-  // O Resumo do painel dentro do app usa só um pedaço disto.
+  // O Resumo do painel dentro do app e os avisos (vigia.js) usam só um pedaço disto.
   router.situacao = () => {
-    let disco = null;
-    try { const s = fs.statfsSync(ctx.pastaDados); disco = { totalGB: (s.blocks * s.bsize) / 1e9, livreGB: (s.bavail * s.bsize) / 1e9 }; } catch (e) { /* sem informação de disco */ }
     const b = lerBackup();
-    return { ligadoEm: Math.round(t0()), disco, estragados: listarEstragados([ctx.pastaDados, path.join(ctx.pastaDados, 'sons')]), backup: { configurado: b.configurado === true, ts: b.ultimo ? Math.round(b.ultimo.ts) : null, vps: (b.status && b.status.vps) || null, local: (b.status && b.status.local) || null, imagens: (b.status && b.status.imagens) || null } };
+    return { ligadoEm: Math.round(t0()), disco: lerDisco(), temperaturaC: lerTemperatura(), estragados: listarEstragados([ctx.pastaDados, path.join(ctx.pastaDados, 'sons')]), backup: { configurado: b.configurado === true, ts: b.ultimo ? Math.round(b.ultimo.ts) : null, vps: (b.status && b.status.vps) || null, local: (b.status && b.status.local) || null, imagens: (b.status && b.status.imagens) || null } };
   };
   return router;
 }

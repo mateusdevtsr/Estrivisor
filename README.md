@@ -36,8 +36,8 @@ app/tela/         a tela: index.html e estrivisor-app.js
 celular/          app Android (usa a mesma tela de app/tela)
 nativo/           captura de som do Windows
 token-server/     servidor
-infra/notebook/   docker-compose.yml, backup.sh e modelos dos .env do notebook
-infra/vps/        LiveKit e Caddy, e o script que prepara uma VPS nova
+infra/notebook/   docker-compose.yml, backup.sh, monitor.sh e modelos dos .env do notebook
+infra/vps/        LiveKit e Caddy, a vigia (vigia.sh) e o script que prepara uma VPS nova
 Site/  testes/  scripts/
 ```
 
@@ -104,18 +104,29 @@ acesso é só pelo túnel. Não abra essa porta no roteador.
 Abra `https://api.SEU-DOMINIO/painel` no navegador (PC ou celular) e entre com o Discord. Só as
 contas em `ADMIN_DISCORD_IDS` entram; tentativas de outras contas ficam no Histórico do app.
 
-- **O que mostra:** quem está online, em chamada e transmitindo agora (e nas últimas 24 h); pessoas
-  ativas por dia, em 7 e em 30 dias; pessoas novas; mensagens por dia, por hora e por dia da
-  semana (só a quantidade, nunca o texto); tempo em chamada; downloads e versões no GitHub;
-  versões do app em uso; servidores; saúde do notebook (disco, memória, temperatura, erros, último
-  backup) e do servidor de voz; moderação. Dá para baixar um CSV do período.
+- **O que mostra:** se está tudo funcionando e, se não estiver, o que fazer; quem está online, em
+  chamada e transmitindo; pessoas (quem é novo, quem sumiu, em que versão cada uma está); chamadas e
+  mensagens por dia e por horário, comparadas com o período anterior (só a quantidade, nunca o texto);
+  servidores; o notebook e a VPS (processador, memória, disco, tráfego, atualizações, backup);
+  histórico de quedas com o motivo; downloads e versões; moderação. Dá para baixar um CSV do período.
 - **Configurar:** cadastre `https://api.SEU-DOMINIO/painel/retorno` em Discord Developer Portal →
   OAuth2 → Redirects e coloque o mesmo endereço em `PAINEL_REDIRECT_URI` no `server.env`.
+- **Notebook e VPS:** copie o `infra/notebook/monitor.sh` para a pasta do servidor e rode
+  `sudo bash monitor.sh instalar`. A cada 2 minutos ele mede as duas máquinas e deixa o resultado em
+  `backups/monitor/`, que o servidor só lê. A VPS é medida pela mesma chave SSH do backup, então o
+  servidor (que fica aberto para a internet) não precisa de nenhuma chave dela.
+- **Avisos no Discord:** crie um webhook num canal **só seu** (Editar canal → Integrações → Webhooks) e
+  rode `bash monitor.sh avisos`. O servidor avisa quando algo para, quando volta, e manda um resumo toda
+  segunda. O endereço do webhook é um segredo: quem tem ele posta no canal.
+- **Se o notebook cair:** caído, ele não consegue avisar. Quem avisa é a VPS, com o `infra/vps/vigia.sh`
+  (veja `infra/vps/LEIA-ME-VPS.md`).
 - **De onde vêm os números:** o servidor anota as estatísticas em `dados/metricas.json` (números por
   dia, e quem esteve ativo só nos últimos 31 dias). Antes da instalação do painel, só as mensagens
   têm histórico (contado pelas mensagens guardadas). Os downloads vêm do GitHub e incluem as
-  atualizações automáticas do app.
-- **Segurança:** o painel só lê; liberar, punir e moderar continuam no app. A sessão do painel vale
+  atualizações automáticas do app. As quedas ficam em `dados/quedas.json` e as medições das máquinas
+  em `dados/maquinas.json`.
+- **Segurança:** o painel só lê (a única coisa que ele faz é mandar um aviso de teste); liberar, punir
+  e moderar continuam no app. A sessão do painel vale
   12 horas, fica num cookie protegido e cai se o servidor reiniciar.
 
 ## Segurança — o que está coberto

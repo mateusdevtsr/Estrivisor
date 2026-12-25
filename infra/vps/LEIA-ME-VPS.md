@@ -27,6 +27,19 @@ Se ficar laranja (proxy), a mídia (UDP) não passa.
     LIVEKIT_API_SECRET=<o mesmo secret gerado>
 Depois: `docker compose up -d` (no notebook). Teste voz e tela.
 
+## 6. A vigia (avisa no Discord se o notebook cair)
+Uma vez por minuto a VPS confere se o servidor do notebook responde. No PC, mande o arquivo:
+
+    scp infra/vps/vigia.sh root@IP-DA-VPS:/usr/local/bin/estrivisor-vigia
+
+Na VPS, como root (ela pergunta o webhook sem mostrar na tela e manda uma mensagem de teste):
+
+    chmod 755 /usr/local/bin/estrivisor-vigia
+    estrivisor-vigia instalar https://api.SEU-DOMINIO
+
+`estrivisor-vigia` sozinho confere na hora; `estrivisor-vigia remover` desliga. O webhook fica em
+`/etc/estrivisor-vigia.conf`, que só a conta da vigia lê, e as quedas vistas de fora aparecem no painel.
+
 ## Depois, para trazer para o notebook
 Mesma pasta e mesmos arquivos; troque `use_external_ip: true` por `node_ip: <IP público de casa>`,
 abra 7881/TCP e 7882/UDP no roteador e repita o passo 5 apontando para o domínio (que passa a apontar

@@ -9,6 +9,7 @@
 //    diferentes em 7 e em 30 dias). Depois disso, sobra só o número.
 //  - o dia em que cada pessoa apareceu pela primeira vez e a versão do app que ela usou por último.
 //  - uma "foto" por minuto das últimas 24 horas (online, em chamada, transmitindo tela...).
+//  - os minutos em chamada de cada hora do dia (vh), para saber em que horário as pessoas mais entram em call.
 //
 // O conteúdo das mensagens nunca passa por aqui. Quem apaga a conta some daqui também.
 // As alterações vão pro disco juntas (no máximo uma gravação a cada 5 minutos) e na hora
@@ -75,6 +76,7 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
       const r = { c: {} };
       if (v.c && typeof v.c === 'object') for (const nome of CONTADORES) if (numeroOk(v.c[nome])) r.c[nome] = v.c[nome];
       for (const campo of [...PICOS, 'nAtivos', 'downloads', 'falhasLivekit']) if (numeroOk(v[campo])) r[campo] = v[campo];
+      if (Array.isArray(v.vh) && v.vh.length === 24 && v.vh.every((x) => numeroOk(x) && x >= 0)) r.vh = v.vh;
       d.dias[dia] = r;
       if (Array.isArray(v.ativos)) ativos.set(dia, new Set(v.ativos.filter((u) => typeof u === 'string' && ID_OK.test(u))));
     }
@@ -90,6 +92,12 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     }
     if (Array.isArray(l.amostras)) {
       d.amostras = l.amostras.filter((a) => Array.isArray(a) && a.length >= 9 && numeroOk(a[0])).slice(-MAX_AMOSTRAS);
+    }
+    // Desde que dia existem os minutos por hora. Arquivo de antes disso: começa com as últimas 24 h, que têm uma foto por minuto.
+    if (typeof l.vhDesde === 'string' && DIA_OK.test(l.vhDesde)) d.vhDesde = l.vhDesde;
+    else for (const a of d.amostras) {
+      const dia = diaDe(a[0]); if (!d.vhDesde) d.vhDesde = dia;
+      if (a[2] > 0 && d.dias[dia]) { const r = d.dias[dia]; if (!r.vh) r.vh = new Array(24).fill(0); r.vh[horaDe(a[0])] += a[2]; }
     }
     return d;
   }
@@ -187,7 +195,8 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     r.picoSalas = Math.max(r.picoSalas || 0, a[3]);
     r.picoTela = Math.max(r.picoTela || 0, a[4]);
     const m = numeroOk(minutos) && minutos > 0 ? minutos : 1;
-    if (a[2]) r.c.minutosVoz = (r.c.minutosVoz || 0) + a[2] * m;
+    if (!dados.vhDesde) dados.vhDesde = diaDe(t);
+    if (a[2]) { r.c.minutosVoz = (r.c.minutosVoz || 0) + a[2] * m; if (!r.vh) r.vh = new Array(24).fill(0); r.vh[horaDe(t)] += a[2] * m; }
     if (a[4]) r.c.minutosTela = (r.c.minutosTela || 0) + a[4] * m;
     if (a[7]) r.c.requisicoes = (r.c.requisicoes || 0) + a[7];
     if (a[8]) r.c.erros = (r.c.erros || 0) + a[8];
@@ -244,6 +253,28 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     const u = new Set();
     for (let i = 0; i < nDias; i++) { const s = ativos.get(somarDias(hoje, -i)); if (s) s.forEach((x) => u.add(x)); }
     return u.size;
+  }
+
+  // Quem usou de "de" até "ate" dias atrás (só dentro dos últimos DIAS_COM_LISTA dias).
+  function quemUsou(de, ate) {
+    const hoje = diaDe(agora()); const u = new Set();
+    for (let i = de; i <= ate; i++) { const s = ativos.get(somarDias(hoje, -i)); if (s) s.forEach((x) => u.add(x)); }
+    return u;
+  }
+  // De quem usou na semana passada (7 a 13 dias atrás), quantos voltaram nos últimos 7 dias.
+  function retencao() {
+    if (diaDe(dados.inicio) > somarDias(diaDe(agora()), -13)) return null; // ainda não há duas semanas medidas
+    const antes = quemUsou(7, 13); const agora7 = quemUsou(0, 6); let voltaram = 0; for (const u of antes) if (agora7.has(u)) voltaram++;
+    return { antes: antes.size, voltaram };
+  }
+  // Quantas pessoas em chamada, em média, em cada dia da semana (0 = domingo) e hora. null = dia da semana ainda sem medição.
+  function calorVoz(nDias) {
+    const hoje = diaDe(agora()); const soma = Array.from({ length: 7 }, () => new Array(24).fill(0)); const dias = new Array(7).fill(0);
+    for (let i = 1; i <= nDias; i++) { // só dias completos: o de hoje puxaria a média para baixo
+      const dia = somarDias(hoje, -i); if (!dados.vhDesde || dia <= dados.vhDesde || dia < diaDe(dados.inicio)) break; // o primeiro dia foi medido pela metade
+      const w = new Date(dia + 'T12:00:00Z').getUTCDay(); dias[w]++; const vh = dados.dias[dia] && dados.dias[dia].vh; if (vh) vh.forEach((x, h) => { soma[w][h] += x; });
+    }
+    return { desde: dados.vhDesde || null, dias: dias.reduce((a, b) => a + b, 0), media: soma.map((l, w) => (dias[w] ? l.map((x) => Math.round((x / 60 / dias[w]) * 100) / 100) : null)) };
   }
 
   // Um item por dia (do mais antigo pro de hoje). Dias sem dado nenhum vêm com null.
@@ -319,7 +350,8 @@ function criarMetricas({ arquivo = null, agora = () => Date.now(), log = console
     registrarDownloads: seguro(registrarDownloads), semear: seguro(semear, false), apagarDe: seguro(apagarDe, false),
     dadosDe: seguro(dadosDe, null), gravarAgora: seguro(gravarAgora),
     // leitura pro painel (erros aqui aparecem como erro no painel, não no app)
-    resumo, serie, versoesEmUso, versoesPorPessoa, amostrasRecentes, pessoasDiferentes,
+    resumo, serie, versoesEmUso, versoesPorPessoa, amostrasRecentes, pessoasDiferentes, retencao, calorVoz,
+    pessoasEntre: (de, ate) => quemUsou(de, ate).size,
   };
 }
 

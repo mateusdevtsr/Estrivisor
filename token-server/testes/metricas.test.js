@@ -156,6 +156,58 @@ test('apagar a conta tira a pessoa das listas, mas os totais do dia ficam', () =
   assert.strictEqual(m.resumo(1).conhecidos, 1);
 });
 
+test('quem voltou: compara a semana passada com esta', () => {
+  let t = T0;
+  const m = criarMetricas({ agora: () => t, log: silencioso });
+  m.atividade('discord:1'); m.atividade('discord:2'); m.atividade('discord:3');
+  assert.strictEqual(m.retencao(), null, 'sem duas semanas medidas não responde');
+  t += 8 * DIA; m.atividade('discord:1'); m.atividade('discord:4');
+  assert.strictEqual(m.retencao(), null);
+  t += 5 * DIA; // hoje é o 14º dia: os três primeiros usaram 13 dias atrás
+  assert.deepStrictEqual(m.retencao(), { antes: 3, voltaram: 1 });
+  assert.strictEqual(m.pessoasEntre(0, 6), 2);
+  assert.strictEqual(m.pessoasEntre(7, 13), 3);
+});
+
+test('horário das calls: média de pessoas por dia da semana e hora, só com dias completos', () => {
+  let t = Date.parse('2026-10-13T03:00:00Z'); // terça, meia-noite em Brasília
+  const m = criarMetricas({ agora: () => t, log: silencioso });
+  const foto = (voz) => m.amostra({ online: voz, voz, salas: 1, telas: 0, livekitOk: true });
+  // Três semanas: toda quarta, das 21h às 22h, quatro pessoas na call.
+  for (let d = 0; d < 21; d++) {
+    for (let min = 0; min < 1440; min++) { const quarta = new Date(t - 3 * HORA).getUTCDay() === 3; if (min >= 21 * 60 && min < 22 * 60) foto(quarta ? 4 : 0); else if (min % 60 === 0) foto(0); t += 60000; }
+  }
+  const c = m.calorVoz(30);
+  assert.strictEqual(c.desde, '2026-10-13');
+  assert.strictEqual(c.dias, 20, 'o primeiro dia e o de hoje não contam');
+  assert.strictEqual(c.media[3][21], 4);
+  assert.strictEqual(c.media[3][20], 0);
+  assert.strictEqual(c.media[4][21], 0);
+  assert.strictEqual(m.calorVoz(7).dias, 7);
+  const novo = criarMetricas({ agora: () => t, log: silencioso });
+  assert.deepStrictEqual(novo.calorVoz(30), { desde: null, dias: 0, media: new Array(7).fill(null) });
+});
+
+test('arquivo de um servidor antigo (sem as horas das calls) aproveita as últimas 24 h de fotos', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metricas-'));
+  const arquivo = path.join(dir, 'metricas.json');
+  let t = T0;
+  const m = criarMetricas({ arquivo, agora: () => t, log: silencioso });
+  for (let i = 0; i < 30; i++) { m.amostra({ online: 2, voz: 2, salas: 1, telas: 0, livekitOk: true }); t += 60000; }
+  m.gravarAgora();
+  const l = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  delete l.vhDesde; for (const d of Object.values(l.dias)) delete d.vh;
+  fs.writeFileSync(arquivo, JSON.stringify(l));
+  const m2 = criarMetricas({ arquivo, agora: () => t, log: silencioso });
+  m2.gravarAgora(); m2.contar('msgCanal'); m2.gravarAgora();
+  const l2 = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  assert.strictEqual(l2.vhDesde, '2026-10-13');
+  assert.strictEqual(l2.dias['2026-10-13'].vh[12], 60, '30 minutos com 2 pessoas, ao meio-dia');
+  l2.dias['2026-10-13'].vh = [1, 2]; l2.vhDesde = 'ontem'; fs.writeFileSync(arquivo, JSON.stringify(l2));
+  assert.doesNotThrow(() => criarMetricas({ arquivo, agora: () => t, log: silencioso }).calorVoz(7));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('downloads: guarda o total do dia (o último vale)', () => {
   let t = T0;
   const m = criarMetricas({ agora: () => t, log: silencioso });

@@ -246,7 +246,70 @@ test('a foto por minuto conta quem está em chamada e transmitindo', async () =>
   assert.strictEqual(d.agora.salasAtivas, 1);
   assert.strictEqual(d.agora.transmitindo, 1);
   assert.strictEqual(d.agora.livekit.ok, true);
-  assert.ok(d.ultimas24h.length >= 1);
+  assert.ok(d.ultimas24h.linhas.length >= 1);
+});
+
+test('o resumo traz situação, quedas, máquinas, pessoas e comparação', async () => {
+  const cookie = await sessaoAdmin();
+  const d = await (await pegar('/painel/api/resumo?dias=7', { headers: { cookie } })).json();
+  assert.ok(['bom', 'atencao', 'critico'].includes(d.situacao.nivel) && d.situacao.titulo);
+  assert.ok(Array.isArray(d.problemas) && d.problemas.every((p) => p.id && p.titulo && p.pagina));
+  assert.strictEqual(d.quedas.dias.length, 90);
+  assert.deepStrictEqual(d.maquinas, { notebook: { instalado: false }, vps: { instalado: false } });
+  assert.strictEqual(d.avisos.ligado, false);
+  assert.strictEqual(d.comparacao.mensagens, null, 'sem dois períodos medidos não compara');
+  assert.strictEqual(d.serieAnterior.length, 7);
+  assert.strictEqual(d.chamadas.calor.media.length, 7);
+  assert.strictEqual(d.mensagens.calor.length, 7);
+  const beto = d.pessoas.lista.find((p) => p.nome === 'Beto');
+  assert.ok(beto, 'a pessoa liberada aparece');
+  assert.strictEqual(beto.versao, '3.9.1');
+  assert.ok(Date.now() - beto.ultimaVez < 60000);
+  assert.deepStrictEqual(Object.keys(beto).sort(), ['desde', 'diasDeUso', 'nome', 'online', 'ultimaVez', 'versao']);
+  // O nome aparece, mas nunca a identificação da conta, nem a dele nem a do administrador.
+  assert.ok(!/222222222|111111111/.test(JSON.stringify(d)));
+});
+
+test('calls fora do ar: vira problema depois de duas falhas, com a internet funcionando', async () => {
+  const cookie = await sessaoAdmin();
+  const ver = async (dias) => (await pegar(`/painel/api/resumo?dias=${dias}`, { headers: { cookie } })).json(); // cada período tem a sua cópia de 5 s: usa um diferente a cada vez
+  srv._trocarRoomService({ listRooms: async () => { throw new Error('fora'); }, listParticipants: async () => [] });
+  srv._trocarSondaInternet(async () => false);
+  await srv._minuto(); await srv._minuto();
+  assert.strictEqual(srv._quedas.aberta('calls'), null, 'sem internet não dá para culpar a VPS');
+  assert.ok(srv._quedas.aberta('internet'));
+  srv._trocarSondaInternet(async () => true);
+  await srv._minuto(); await srv._minuto();
+  assert.strictEqual(srv._quedas.aberta('internet'), null);
+  await new Promise((ok) => setTimeout(ok, 5100));
+  let d = await ver(30);
+  assert.strictEqual(d.situacao.nivel, 'critico');
+  assert.strictEqual(d.problemas[0].id, 'calls');
+  assert.strictEqual(d.quedas.emAndamento[0].tipo, 'calls');
+  srv._trocarRoomService({ listRooms: async () => [], listParticipants: async () => [] });
+  await srv._minuto();
+  d = await ver(90);
+  assert.ok(!d.problemas.some((p) => p.id === 'calls'));
+  assert.ok(d.quedas.lista.some((q) => q.tipo === 'calls' && q.fim !== null));
+});
+
+test('mandar um teste de aviso: só o administrador, só da própria página, com intervalo', async () => {
+  assert.strictEqual((await pegar('/painel/api/testar-aviso', { method: 'POST' })).status, 401);
+  const cookie = await sessaoAdmin();
+  assert.strictEqual((await pegar('/painel/api/testar-aviso', { method: 'POST', headers: { cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.strictEqual((await pegar('/painel/api/testar-aviso', { headers: { cookie } })).status, 404, 'abrir o endereço não manda nada');
+  const r = await pegar('/painel/api/testar-aviso', { method: 'POST', headers: { cookie, 'sec-fetch-site': 'same-origin' } });
+  assert.strictEqual(r.status, 409);
+  assert.match((await r.json()).erro, /não estão ligados/);
+  assert.strictEqual((await pegar('/painel/api/testar-aviso', { method: 'POST', headers: { cookie } })).status, 429);
+});
+
+test('a letra dos títulos vem do próprio servidor, e nada além dos arquivos da página é servido', async () => {
+  const r = await pegar('/painel/fonte-titulos.woff2');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('content-type'), 'font/woff2');
+  assert.strictEqual(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString(), 'wOF2');
+  for (const x of ['/painel/painel.js.bak', '/painel/..%2fserver.js', '/painel/%2e%2e%2fserver.js', '/painel/index.html', '/painel/painel-web/painel.js']) assert.strictEqual((await pegar(x)).status, 404, x);
 });
 
 test('JSON quebrado recebe uma resposta curta (sem detalhes internos)', async () => {
